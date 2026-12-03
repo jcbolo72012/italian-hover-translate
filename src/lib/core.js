@@ -50,6 +50,7 @@
     hoverDelay: 250,
     swapKey: 'Alt',
     disabledSites: [],
+    pdfMode: 'button', // 'button' (offer the reader on PDF pages) | 'auto' (always open it) | 'off'
   };
 
   /** Fill defaults and migrate the v0.1 {sourceLang, targetLang, provider} shape. */

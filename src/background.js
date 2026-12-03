@@ -86,6 +86,7 @@ const MOCK_SENTENCES = {
   "Domani ho l'esame di italiano.": 'Tomorrow I have my Italian exam.',
   'La mia amica mi ha scritto: «In bocca al lupo!»': 'My friend wrote to me: "Good luck!"',
   "Bevo un bicchiere d'acqua fresca e leggo il giornale.": 'I drink a glass of fresh water and read the newspaper.',
+  "Domani ho l'esame di italiano e la mia amica mi ha scritto: «In bocca al lupo!»": 'Tomorrow I have my Italian exam and my friend wrote to me: "Good luck!"',
 };
 const MOCK_ALTS = { corre: ['run', 'race'], casa: ['house', 'home'], gatto: ['cat'] };
 
@@ -279,6 +280,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return { ok: true, lang: await detect(msg.text) };
       case 'analyze':
         return { ok: true, analyses: await analyze(msg.sl, msg.tl || s.nativeLang, msg.sentences, { bypassCache: !!msg.bypassCache }) };
+      case 'openPdf': {
+        const url = chrome.runtime.getURL('pdf/viewer.html') + '?file=' + encodeURIComponent(msg.url);
+        if (_sender.tab) await chrome.tabs.update(_sender.tab.id, { url });
+        else await chrome.tabs.create({ url });
+        return { ok: true };
+      }
       case 'clearCache':
         tcache.clear(); acache.clear(); dcache.clear();
         await chrome.storage.local.remove(['tcache', 'acache']);

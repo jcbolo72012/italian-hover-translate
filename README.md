@@ -12,6 +12,7 @@ A browser extension for reading real web pages in a language you're learning. Ho
 - **Hold <kbd>Alt</kbd>** (<kbd>⌥</kbd> on Mac) to swap the sentence into your language in place. Release to get the original back.
 - **Press <kbd>S</kbd>** to save the word, its dictionary form and its sentence. Your saved words can be exported per language as an Anki-ready CSV.
 - **Select text** to translate a phrase.
+- **PDFs too.** On a PDF page a *Read with Hover Translate* button opens it in the built-in reader, where hovering works the same way. You can also open a PDF from your computer via the toolbar popup. In PDFs, holding Alt shows the sentence's translation in a card, because PDF text is drawn as a picture and can't be swapped in place.
 - **Any language pair.** You say which language you speak and which ones you're learning. Each paragraph's language is detected, and text already in your language is left alone.
 - <kbd>Esc</kbd> closes the card, <kbd>Alt+Shift+T</kbd> turns the extension on or off, and the toolbar popup can turn it off for a site.
 
@@ -36,6 +37,15 @@ The fast layer matches the hovered word to the sentence translation with a heuri
 | **My own API key** | the user | an Anthropic key, or any OpenAI-compatible API (OpenAI, OpenRouter, a local Ollama) |
 
 API keys and tokens are stored only in `chrome.storage.local`, never synced. Access to an AI host is requested only when you turn that mode on.
+
+## PDFs
+
+Chrome's own PDF viewer keeps its text out of reach of extensions, so PDFs open in Hover Translate's reader (`src/pdf/viewer.html`). It is built on [PDF.js](https://mozilla.github.io/pdf.js/) and bundled in `src/vendor/pdfjs`; refresh it with `npm run vendor:pdfjs` after upgrading `pdfjs-dist`. Each page gets an invisible text layer over the drawn page, and the normal hover script runs on it. A whole page is treated as one block, lines are joined into sentences, and a vertical gap or a change of font size starts a new paragraph.
+
+- **Settings → Behaviour → PDFs:** offer the reader with a button (default), always open PDFs in it, or leave them alone. *Original* in the reader's toolbar goes back to the browser's viewer.
+- **PDFs on your computer** (`file://`): turn on *Allow access to file URLs* on the extension's details page, or use *Open…* in the reader to pick the file.
+- **Firefox:** its PDF viewer blocks extensions, so use the toolbar popup's *Read this PDF* or *Open a PDF…*.
+- PDF scripts stay disabled. The reader's page allows `wasm-unsafe-eval` only for PDF.js's bundled image decoders.
 
 ## Install (unpacked)
 
@@ -70,7 +80,9 @@ src/
   lib/ondevice.js     wrapper around Chrome's Translator / LanguageDetector
   background.js       providers, detection, AI batching, caches
   offscreen.*         hidden page that runs the on-device APIs (they only exist in documents)
-  content.js          hover / swap / select / save
+  content.js          hover / swap / select / save (web pages, PDF text layers, the PDF-page button)
+  pdf/viewer.*        the PDF reader
+  vendor/pdfjs/       PDF.js (Apache-2.0), copied by scripts/vendor-pdfjs.mjs
   welcome.*  options.*  popup.*  ui.js  ui.css
 server/               Cloudflare Worker + token script
 test/                 unit tests (node:test) and e2e (Playwright + real Chromium)

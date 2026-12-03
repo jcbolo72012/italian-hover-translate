@@ -6,8 +6,8 @@ Everything to paste into the [Developer Dashboard](https://chrome.google.com/web
 
 **Name:** Hover Translate — read any language
 
-**Summary** (from the manifest, 123/132 characters):
-> Hover a word in a language you're learning to see its meaning in context. On-device translation, optional AI grammar notes.
+**Summary** (from the manifest, 119/132 characters):
+> Hover a word in a language you're learning to see its meaning in context, on web pages and PDFs. On-device translation.
 
 **Category:** Education → Language learning (or Tools if that sub-category isn't offered)
 
@@ -26,6 +26,7 @@ FEATURES
 • On-device and private: uses Chrome's built-in translator, so text stays on your computer. Language packs are a one-time download.
 • Hold Alt to swap a sentence in place, then release to restore it exactly.
 • Select a phrase to translate it.
+• PDFs too: a button on PDF pages opens them in the built-in reader, where hovering works the same way. You can also open PDFs from your computer.
 • Save words with S. Each word keeps its sentence, and your list exports to CSV for Anki, one deck per language.
 • Optional AI analysis: dictionary forms ("corre → correre"), part of speech, short grammar notes ("nel = in + il") and idioms ("in bocca al lupo → good luck"). Use your own Anthropic or OpenAI-compatible key, or a Hover Translate AI server token.
 • Works with Chinese, Japanese and Thai, which have no spaces between words, and with right-to-left languages.
@@ -39,7 +40,7 @@ Open source: https://github.com/jcbolo72012/italian-hover-translate
 
 **Graphics** (in `docs/store/`):
 - Store icon: `src/icons/128.png`
-- Screenshots (1280×800): `screenshot-1-hover.png`, `screenshot-2-idiom.png`, `screenshot-3-swap.png`, `screenshot-4-welcome.png`, `screenshot-5-vocab.png`
+- Screenshots (1280×800): `screenshot-1-hover.png`, `screenshot-6-pdf.png`, `screenshot-2-idiom.png`, `screenshot-3-swap.png`, `screenshot-4-welcome.png`, `screenshot-5-vocab.png` (in that order)
 - Small promo tile (440×280): `promo-small.png`
 
 ## Privacy tab
@@ -52,12 +53,13 @@ Open source: https://github.com/jcbolo72012/italian-hover-translate
 | Permission | Justification |
 |---|---|
 | `storage` | Saves the user's settings, their saved vocabulary list, and a cache of translations so repeat lookups are instant. |
+| `activeTab` | When the user clicks the toolbar button on a PDF, lets the popup read that tab's address to offer "Read this PDF" in the extension's reader. |
 | `offscreen` | Chrome's on-device Translator and LanguageDetector APIs are only available in documents, not in the extension service worker. A hidden offscreen document runs them so translation can stay on the user's computer. |
 | Host permission `https://translate.googleapis.com/*` | Online translation, used when a language isn't available on-device or the user chooses online mode. Only the hovered word/sentence is sent. |
 | Content script on all sites (`<all_urls>`) | The extension's single purpose is to translate words the user hovers on any page they read. It reads text only under the pointer when the user pauses, holds the swap key or selects text. |
 | Optional host permissions (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | Requested at runtime only when the user turns on AI analysis, and only for the one address they configure (their AI provider or AI server). |
 
-**Remote code:** No. All JavaScript is in the package.
+**Remote code:** No. All JavaScript is in the package, including PDF.js (Mozilla, Apache-2.0) for the PDF reader. The reader page's CSP adds `'wasm-unsafe-eval'` only for PDF.js's bundled image decoders (`vendor/pdfjs/wasm`). PDF scripting is disabled.
 
 **Data usage disclosure.** Tick **Website content**: the text of the hovered sentence is sent to the translation or AI service only when online translation or AI is used. Tick nothing else.
 
@@ -90,6 +92,8 @@ The offscreen document uses reason DOM_PARSER because no offscreen reason exists
 built-in AI APIs; it only hosts Translator/LanguageDetector (see src/offscreen.js).
 
 AI analysis is optional and off by default; it needs the user's own API key.
+
+PDFs: open any PDF link; a "Read with Hover Translate" button appears at the bottom right and opens it in the bundled PDF.js reader (pdf/viewer.html), where hovering works the same way.
 ```
 
 ## Before each release

@@ -15,11 +15,13 @@ const refs = new Set([
   m.action.default_popup, m.options_ui.page,
   ...Object.values(m.icons), ...Object.values(m.action.default_icon),
 ]);
-for (const html of ['popup.html', 'options.html', 'welcome.html', 'offscreen.html']) {
+for (const html of ['popup.html', 'options.html', 'welcome.html', 'offscreen.html', 'pdf/viewer.html']) {
   refs.add(html);
   const text = readFileSync(join(src, html), 'utf8');
-  for (const [, f] of text.matchAll(/(?:src|href)="([^"#:]+)"/g)) refs.add(f);
+  const dir = html.includes('/') ? html.slice(0, html.lastIndexOf('/') + 1) : '';
+  for (const [, f] of text.matchAll(/(?:src|href)="([^"#:]+)"/g)) refs.add(new URL(f, 'x:/' + dir).pathname.slice(1));
 }
+for (const f of ['vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'vendor/pdfjs/pdf_viewer.mjs', 'vendor/pdfjs/cmaps', 'vendor/pdfjs/standard_fonts', 'vendor/pdfjs/wasm']) refs.add(f);
 for (const f of refs) if (!existsSync(join(src, f))) errors.push(`missing file: ${f}`);
 
 if (m.version !== pkg.version) errors.push(`manifest version ${m.version} != package.json ${pkg.version}`);

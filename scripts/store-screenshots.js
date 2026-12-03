@@ -19,7 +19,11 @@ const ARTICLE = `<!doctype html><html lang="it"><meta charset="utf-8"><title>La 
 </div></div></body></html>`;
 
 (async () => {
-  const server = http.createServer((_, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(ARTICLE); }).listen(0);
+  const pdfBytes = fs.readFileSync(path.resolve(__dirname, '../test/fixtures/sample-it.pdf'));
+  const server = http.createServer((q, r) => {
+    if (q.url.startsWith('/doc.pdf')) { r.setHeader('content-type', 'application/pdf'); return r.end(pdfBytes); }
+    r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(ARTICLE);
+  }).listen(0);
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'shots-')), {
     // 1024x640 at 1.25x = exactly 1280x800, with text and cards 25% larger.
     headless: true, viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1.25,
@@ -85,6 +89,27 @@ const ARTICLE = `<!doctype html><html lang="it"><meta charset="utf-8"><title>La 
   await o.$eval('#vcount', (e) => e.closest('h2').scrollIntoView());
   await o.evaluate(() => window.scrollBy(0, -16));
   await o.screenshot({ path: `${OUT}/screenshot-5-vocab.png` });
+
+  await sw.evaluate(async () => {
+    const { settings } = await chrome.storage.sync.get('settings');
+    await chrome.storage.sync.set({ settings: { ...settings, aiMode: 'mock', fastProvider: 'mock' } });
+  });
+  const pv = await ctx.newPage();
+  await pv.goto(`chrome-extension://${id}/pdf/viewer.html?file=${encodeURIComponent(`http://127.0.0.1:${server.address().port}/doc.pdf`)}`);
+  await pv.waitForSelector('.textLayer span');
+  await pv.evaluate(() => { document.getElementById('title').textContent = 'Una domenica tranquilla.pdf'; });
+  await pv.waitForTimeout(400);
+  const ppt = await pv.evaluate(() => {
+    const w = document.createTreeWalker(document.querySelector('.textLayer'), NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const i = n.nodeValue.indexOf('scritto'); if (i < 0) continue;
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 7); const b = r.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }
+  });
+  await pv.mouse.move(ppt.x, ppt.y, { steps: 3 });
+  await pv.waitForTimeout(900);
+  await pv.screenshot({ path: `${OUT}/screenshot-6-pdf.png` });
 
   const icon = fs.readFileSync(path.join(EXT, 'icons/128.png')).toString('base64');
   const t = await ctx.newPage();

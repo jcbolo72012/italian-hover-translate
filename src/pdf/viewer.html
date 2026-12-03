@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PDF — Hover Translate</title>
+<link rel="icon" href="../icons/32.png">
+<link rel="stylesheet" href="../vendor/pdfjs/pdf_viewer.css">
+<style>
+  :root{--bar:44px;--accent:#c9a227;color-scheme:light dark}
+  html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;background:#e9e6df}
+  #bar{position:fixed;inset:0 0 auto 0;height:var(--bar);display:flex;align-items:center;gap:10px;padding:0 12px;
+    background:#fffdf6;border-bottom:1px solid #e6dcc0;z-index:10;box-sizing:border-box}
+  #bar img{width:20px;height:20px}
+  #title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}
+  #bar .sp{flex:1}
+  #bar button,#bar label.btn{font:inherit;font-size:13px;padding:3px 10px;border-radius:6px;border:1px solid rgba(128,128,128,.4);background:transparent;cursor:pointer;color:inherit}
+  #bar a{color:inherit;font-size:13px}
+  #pageInfo,#zoomInfo{font-variant-numeric:tabular-nums;color:#6b6250;font-size:13px;min-width:44px;text-align:center}
+  .hint{color:#8a8068;font-size:12px}
+  #viewerContainer{position:absolute;inset:var(--bar) 0 0 0;overflow:auto}
+  #empty{position:absolute;inset:var(--bar) 0 0 0;display:none;place-items:center}
+  #empty.on{display:grid}
+  .panel{max-width:460px;background:#fffdf6;border:1px solid #e6dcc0;border-radius:12px;padding:22px 24px;text-align:center}
+  .panel h1{font-size:18px;margin:0 0 8px}
+  .panel p{color:#5d5440;margin:8px 0}
+  .panel button,.panel label.btn{font:inherit;padding:7px 16px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#1d1d1f;cursor:pointer;display:inline-block;margin-top:8px}
+  .drop{outline:3px dashed var(--accent);outline-offset:-12px}
+  input[type=file]{display:none}
+  @media (prefers-color-scheme: dark){
+    html,body{background:#1c1b18;color:#eee}
+    #bar,.panel{background:#25231e;border-color:#4a4434}
+    .panel p,#pageInfo,#zoomInfo{color:#bbb}
+  }
+</style>
+</head>
+<body>
+<div id="bar" data-iht-ignore>
+  <img src="../icons/32.png" alt="">
+  <span id="title">Hover Translate PDF reader</span>
+  <span class="hint" id="tip">Hover a word · hold Alt for the sentence · S to save</span>
+  <span class="sp"></span>
+  <button id="prev" title="Previous page">‹</button><span id="pageInfo"></span><button id="next" title="Next page">›</button>
+  <button id="zoomOut" title="Zoom out">−</button><span id="zoomInfo"></span><button id="zoomIn" title="Zoom in">+</button>
+  <button id="fit" title="Fit width">Fit</button>
+  <label class="btn" title="Open a PDF from your computer">Open…<input type="file" id="fileInput" accept="application/pdf,.pdf"></label>
+  <a id="original" hidden>Original</a>
+</div>
+<div id="viewerContainer" data-iht-pdf>
+  <div id="viewer" class="pdfViewer"></div>
+</div>
+<div id="empty" data-iht-ignore><div class="panel" id="panel"></div></div>
+
+<script src="../lib/core.js"></script>
+<script src="../content.js"></script>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

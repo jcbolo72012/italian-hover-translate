@@ -123,7 +123,7 @@ async function load() {
   learning = [...s.learning];
   $('setupNote').style.display = s.onboarded ? 'none' : '';
   renderLanguages();
-  for (const k of ['fastProvider', 'trigger', 'hoverDelay', 'swapKey', 'aiProvider', 'aiModel', 'aiEndpoint', 'cloudUrl']) $(k).value = s[k];
+  for (const k of ['fastProvider', 'pdfMode', 'trigger', 'hoverDelay', 'swapKey', 'aiProvider', 'aiModel', 'aiEndpoint', 'cloudUrl']) $(k).value = s[k];
   $('disabledSites').value = (s.disabledSites || []).join('\n');
   $('apiKey').value = secrets.apiKey || '';
   $('cloudToken').value = secrets.cloudToken || '';
@@ -147,6 +147,7 @@ async function save() {
     learning,
     fastProvider: $('fastProvider').value,
     trigger: $('trigger').value,
+    pdfMode: $('pdfMode').value,
     hoverDelay: Math.max(0, Number($('hoverDelay').value) || 0),
     swapKey: $('swapKey').value,
     disabledSites: $('disabledSites').value.split(/\s+/).filter(Boolean),

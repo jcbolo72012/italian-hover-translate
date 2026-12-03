@@ -2,11 +2,12 @@
   "manifest_version": 3,
   "name": "Hover Translate — read any language",
   "short_name": "Hover Translate",
-  "version": "0.2.0",
-  "description": "Hover a word in a language you're learning to see its meaning in context. On-device translation, optional AI grammar notes.",
+  "version": "0.3.0",
+  "description": "Hover a word in a language you're learning to see its meaning in context, on web pages and PDFs. On-device translation.",
   "permissions": [
     "storage",
-    "offscreen"
+    "offscreen",
+    "activeTab"
   ],
   "host_permissions": [
     "https://translate.googleapis.com/*"
@@ -69,5 +70,18 @@
     "https://*/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/32.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
   ]
 }

@@ -12,6 +12,13 @@
   window.__ihtLoaded = true;
 
   const C = globalThis.IHT;
+
+  // Chrome's built-in PDF viewer has no text we can reach: offer our reader instead.
+  if (document.contentType === 'application/pdf') {
+    if (window === window.top) chrome.storage.sync.get('settings').then((r) => offerPdfReader(C.normalizeSettings(r.settings)));
+    return;
+  }
+
   const HL = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function';
 
   let settings = C.normalizeSettings({});
@@ -28,6 +35,23 @@
   const aCache = new Map(); // AI analyses: sl|sentence -> Promise<analysis|null>
   const langCache = new Map(); // block text -> Promise<lang|null>
   const blockLang = new WeakMap(); // block element -> detected lang
+
+  function offerPdfReader(s) {
+    if (!s.enabled || s.pdfMode === 'off' || (s.disabledSites || []).includes(location.hostname)) return;
+    const open = () => chrome.runtime.sendMessage({ type: 'openPdf', url: location.href.replace(/#iht-native$/, '') });
+    if (s.pdfMode === 'auto' && !location.hash.includes('iht-native')) { open(); return; }
+    const host = document.createElement('div');
+    host.id = 'iht-pdf-offer';
+    host.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647';
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>
+      button{font:600 14px system-ui,-apple-system,Segoe UI,sans-serif;display:flex;gap:8px;align-items:center;padding:9px 14px 9px 10px;
+        border-radius:22px;border:1px solid #e6dcc0;background:#fffdf6;color:#1d1d1f;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer}
+      button:hover{background:#fff6dc} img{width:20px;height:20px} .x{margin-left:4px;color:#999;font-weight:400;padding:0 2px}
+    </style><button title="Open this PDF in Hover Translate's reader so you can hover words"><img src="${chrome.runtime.getURL('icons/32.png')}" alt="">Read with Hover Translate<span class="x" title="Hide">✕</span></button>`;
+    root.querySelector('button').onclick = (e) => { if (e.target.classList.contains('x')) host.remove(); else open(); };
+    (document.body || document.documentElement).appendChild(host);
+  }
 
   /* ---------------- settings ---------------- */
 
@@ -100,6 +124,9 @@
 
   function blockOf(node) {
     let el = node.nodeType === 1 ? node : node.parentElement;
+    // In the PDF reader every line is its own positioned span: the page's text layer is the block.
+    const layer = el && el.closest && el.closest('.textLayer');
+    if (layer) return layer;
     while (el && el !== document.body && isInline(el)) el = el.parentElement;
     return el || document.body;
   }
@@ -116,6 +143,48 @@
     const tagged = block.closest('[lang]');
     const l = tagged && C.baseLang(tagged.getAttribute('lang'));
     return l && l !== settings.nativeLang ? l : settings.learning[0];
+  }
+
+  const indexCache = new WeakMap();
+
+  /** Index of a block, reused while its text and language are unchanged (hit-testing runs on every mouse move). */
+  function indexOf(block) {
+    const lang = guessLang(block);
+    const sig = block.textContent.length;
+    const hit = indexCache.get(block);
+    if (hit && hit.sig === sig && hit.index.lang === lang && hit.index.segs.every((s) => s.node.isConnected)) return hit.index;
+    const index = isPdfLayer(block) ? buildPdfIndex(block, lang) : buildIndex(block);
+    indexCache.set(block, { sig, index });
+    return index;
+  }
+
+  /**
+   * A PDF page's text layer: spans positioned line by line, with <br> at line ends.
+   * Lines join with a space; a vertical gap bigger than a line starts a new paragraph.
+   */
+  function buildPdfIndex(layer, lang) {
+    const segs = [];
+    let text = '';
+    let eol = false;
+    let prevRect = null;
+    const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 1) { if (n.tagName === 'BR') eol = true; continue; }
+      if (!n.nodeValue) continue;
+      const rect = n.parentElement.getBoundingClientRect();
+      if (prevRect) {
+        const lineH = Math.max(4, Math.min(prevRect.height, rect.height));
+        const sizeJump = Math.abs(prevRect.height - rect.height) > 0.3 * Math.max(prevRect.height, rect.height); // heading ↔ body
+        if (sizeJump || rect.top - prevRect.bottom > lineH * 0.8 || rect.top < prevRect.top - lineH * 2) text += '\n'; // paragraph or column break
+        else if (eol && !/\s$/.test(text) && !/^\s/.test(n.nodeValue)) text += ' ';
+      }
+      eol = false;
+      prevRect = rect;
+      segs.push({ node: n, start: text.length, end: text.length + n.nodeValue.length });
+      text += n.nodeValue;
+      if (text.length > 40000) break;
+    }
+    return { block: layer, text, segs, lang, pdf: true, sentences: C.splitSentences(text, lang) };
   }
 
   /** Concatenate the text under a block, remembering which node each offset came from. */
@@ -177,7 +246,7 @@
     if (skippable(c.node.parentElement)) return null;
     const block = blockOf(c.node);
     if (blockLang.get(block) === settings.nativeLang) return null; // already in your language
-    const index = buildIndex(block);
+    const index = indexOf(block);
     const seg = index.segs.find((s) => s.node === c.node);
     if (!seg) return null;
     const offset = seg.start + c.offset;
@@ -239,6 +308,7 @@
       .note{color:#555;font-size:12.5px;margin-top:3px}
       .tag{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:6px;background:#efe6c9;color:#6b5a26;margin-left:4px;vertical-align:1px}
       .sent{margin-top:6px;padding-top:6px;border-top:1px solid #eee5cc;color:#333}
+      .sent.big{margin:0;padding:2px 0;border:0;font-size:16px;color:#1d1d1f}
       mark{background:rgba(255,200,0,.5);color:inherit;border-radius:3px;padding:0 1px}
       .ft{margin-top:5px;font-size:11px;color:#a59c84;display:flex;justify-content:space-between;gap:8px}
       .saved{color:#2a8a4a;font-weight:600}
@@ -456,6 +526,14 @@
     } catch (_) { return; }
     if (!sameHit(hit, current) || swapped) return;
     const { index, sentence } = hit;
+    if (index.pdf) {
+      // PDF text is drawn on a canvas; the text layer is invisible, so show the sentence in a card instead.
+      swapped = { saved: [], range: hit.sentenceRange, card: true };
+      setHL('iht-word', null);
+      setHL('iht-swap', hit.sentenceRange);
+      renderCard(`<div class="sent big" dir="${dir(settings.nativeLang)}">${esc(translation)}</div>`, hit.sentenceRange.getBoundingClientRect());
+      return;
+    }
     const saved = [];
     let first = null;
     for (const s of index.segs) {
@@ -485,6 +563,7 @@
       // Only restore if the page hasn't rewritten the node itself meanwhile.
       if (s.node.nodeValue === s.replaced) s.node.nodeValue = s.original;
     }
+    if (swapped.card) hideCard();
     swapped = null;
     setHL('iht-swap', null);
     current = null;
@@ -530,6 +609,10 @@
     const ft = card && card.root.querySelector('.ft');
     if (ft) ft.innerHTML = '<span class="saved">★ saved to vocabulary</span>';
   }
+
+  /* ---------------- PDFs ---------------- */
+
+  function isPdfLayer(el) { return !!(el && el.classList && el.classList.contains('textLayer')); }
 
   /* ---------------- events ---------------- */
 

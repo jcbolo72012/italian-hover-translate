@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="ui.css">
-<style>body{width:270px;padding:12px}</style>
+<style>body{width:270px;padding:12px}button{margin:3px 0;width:100%}</style>
 </head>
 <body>
   <h1>Hover Translate</h1>
@@ -13,6 +13,8 @@
   <div class="row"><span>AI analysis</span><b id="ai"></b></div>
   <div class="row"><span>Saved words</span><b id="count">0</b></div>
   <p class="hint">Hover a word for its meaning. Hold <kbd>Alt</kbd> to swap the sentence. Press <kbd>S</kbd> to save a word. Select text to translate a phrase.</p>
+  <button id="readPdf" class="primary" hidden>Read this PDF with hover</button>
+  <button id="openPdf">Open a PDF…</button>
   <button id="setup" class="primary" hidden>Finish setup</button>
   <button id="options">Settings &amp; vocabulary</button>
   <script src="lib/core.js"></script>

@@ -1,6 +1,6 @@
 # Hover Translate — Privacy Policy
 
-*Last updated: December 3, 2026*
+*Last updated: December 3, 2026 (PDF reader added)*
 
 Hover Translate is a browser extension that shows translations of words you hover while reading. This policy covers what it reads, what it stores, and what (if anything) leaves your computer.
 
@@ -14,6 +14,8 @@ Hover Translate is a browser extension that shows translations of words you hove
 ## What the extension reads
 
 The extension runs on the web pages you visit so it can react to your mouse. It reads page text only when you pause on a word, hold the swap key, or select text. It reads the paragraph under the cursor so it can find the word and its sentence. It does not read form fields, passwords, or editable text, and it does not record your browsing history.
+
+On a PDF page, the extension only checks that the page is a PDF so it can offer its reader. When you open a PDF in the reader, the extension downloads the file from its original address straight to your computer, as your browser would, and shows it there. The PDF itself is not sent anywhere else. Text you hover in it follows the same rules as text on web pages, below. When you click the toolbar button, the popup reads the current tab's address only to offer the reader for PDFs.
 
 ## What is stored on your computer
 

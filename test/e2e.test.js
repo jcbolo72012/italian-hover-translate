@@ -70,7 +70,12 @@ async function waitCard(re) {
 }
 
 test.before(async () => {
-  server = http.createServer((_, res) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(PAGE); });
+  const pdfBytes = fs.readFileSync(path.join(__dirname, 'fixtures/sample-it.pdf'));
+  server = http.createServer((req, res) => {
+    if (req.url.startsWith('/doc.pdf')) { res.setHeader('content-type', 'application/pdf'); return res.end(pdfBytes); }
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(PAGE);
+  });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}/`;
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iht-'));
@@ -190,6 +195,74 @@ test('welcome page: choose languages and try the sample paragraph', async () => 
   s = await sw.evaluate(async () => (await chrome.storage.sync.get('settings')).settings);
   assert.equal(s.onboarded, true);
   await w.close();
+  await setSettings({});
+});
+
+async function textLayerPoint(p, word) {
+  return p.evaluate((word) => {
+    const w = document.createTreeWalker(document.querySelector('.textLayer'), NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const i = n.nodeValue.indexOf(word);
+      if (i < 0) continue;
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + word.length);
+      const b = r.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }
+    throw new Error('not in text layer: ' + word);
+  }, word);
+}
+
+async function pdfCard(p) {
+  return p.evaluate(() => { const b = document.getElementById('iht-host')?.shadowRoot.querySelector('.box'); return b && b.style.display !== 'none' ? b.innerText : ''; });
+}
+
+test('PDF reader: hover words in a PDF, sentences span lines, Alt shows the sentence', async () => {
+  await setSettings({ aiMode: 'mock' });
+  const p = await ctx.newPage();
+  await p.goto(`chrome-extension://${extId}/pdf/viewer.html?file=${encodeURIComponent(base + 'doc.pdf')}`);
+  await p.waitForSelector('.textLayer span');
+  await p.waitForTimeout(300);
+  let pt = await textLayerPoint(p, 'corre');
+  await p.mouse.move(pt.x, pt.y, { steps: 3 });
+  await p.waitForFunction(() => /✦ AI/.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.box')?.innerText || ''));
+  const t = await pdfCard(p);
+  assert.match(t, /corre\s*→\s*runs/);
+  assert.match(t, /^On Sunday morning/m, 'heading must not be glued to the first sentence');
+  // A sentence that wraps onto the next line is still one sentence.
+  pt = await textLayerPoint(p, 'lupo');
+  await p.mouse.move(pt.x, pt.y, { steps: 3 });
+  await p.waitForFunction(() => /idiom/.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.box')?.innerText || ''));
+  assert.match(await pdfCard(p), /bocca al lupo\s*→\s*good luck/i);
+  await p.keyboard.down('Alt');
+  await p.waitForFunction(() => /good luck/i.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.sent.big')?.textContent || ''));
+  await p.keyboard.up('Alt');
+  await p.close();
+  await setSettings({});
+});
+
+test('PDF reader opens a local file chosen from the computer', async () => {
+  const p = await ctx.newPage();
+  await p.goto(`chrome-extension://${extId}/pdf/viewer.html`);
+  await p.setInputFiles('#panel input[type=file]', path.join(__dirname, 'fixtures/sample-it.pdf'));
+  await p.waitForSelector('.textLayer span');
+  assert.equal(await p.textContent('#title'), 'sample-it.pdf');
+  await p.close();
+});
+
+test('PDF pages offer the reader; "always" mode opens it directly', async () => {
+  const p = await ctx.newPage();
+  await p.goto(base + 'doc.pdf');
+  await p.waitForSelector('#iht-pdf-offer');
+  await Promise.all([p.waitForURL(/pdf\/viewer\.html\?file=/), p.click('#iht-pdf-offer button')]);
+  await p.waitForSelector('.textLayer span');
+  await setSettings({ pdfMode: 'auto' });
+  await p.goto(base + 'doc.pdf?again');
+  await p.waitForURL(/pdf\/viewer\.html\?file=/);
+  await setSettings({ pdfMode: 'off' });
+  await p.goto(base + 'doc.pdf?off');
+  await p.waitForTimeout(800);
+  assert.equal(await p.$('#iht-pdf-offer'), null);
+  await p.close();
   await setSettings({});
 });
 
