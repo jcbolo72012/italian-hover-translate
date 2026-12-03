@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="ui.css">
+<style>body{width:270px;padding:12px}</style>
+</head>
+<body>
+  <h1>Hover Translate</h1>
+  <label class="row"><span>Enabled</span><input type="checkbox" id="enabled"></label>
+  <label class="row"><span>On this site (<span id="host"></span>)</span><input type="checkbox" id="site"></label>
+  <div class="row"><span>Languages</span><span><b id="sl"></b> → <b id="tl"></b></span></div>
+  <div class="row"><span>Saved words</span><b id="count">0</b></div>
+  <p class="hint">Hover a word for its meaning. Hold <kbd>Alt</kbd> to swap the sentence. Press <kbd>S</kbd> to save a word. Select text to translate a phrase.</p>
+  <button id="options">Settings &amp; vocabulary</button>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hover Translate — settings</title>
+<link rel="stylesheet" href="ui.css">
+<style>main{max-width:760px;margin:24px auto;padding:0 18px}.row{max-width:520px}</style>
+</head>
+<body>
+<main>
+  <h1>Hover Translate</h1>
+
+  <h2>Settings</h2>
+  <label class="row"><span>Translate from</span><select id="sourceLang"></select></label>
+  <label class="row"><span>Translate to</span><select id="targetLang"></select></label>
+  <label class="row"><span>Show the card</span>
+    <select id="trigger">
+      <option value="hover">on hover (after a short pause)</option>
+      <option value="modifier">only while holding Shift</option>
+    </select></label>
+  <label class="row"><span>Hover delay (ms)</span><input type="number" id="hoverDelay" min="0" max="2000" step="50"></label>
+  <label class="row"><span>Hold to swap sentence</span>
+    <select id="swapKey"><option>Alt</option><option>Control</option></select></label>
+  <label class="row"><span>Translation service</span>
+    <select id="provider">
+      <option value="google">Google Translate (free, no key)</option>
+      <option value="mock">Offline demo dictionary (testing)</option>
+    </select></label>
+  <label class="row"><span>Disabled sites (one per line)</span></label>
+  <textarea id="disabledSites" rows="3" style="width:520px;font:inherit"></textarea>
+  <p><button class="primary" id="saveBtn">Save settings</button> <button id="clearCache">Clear translation cache</button> <span id="status" class="hint"></span></p>
+
+  <h2>Vocabulary <span class="hint" id="vcount"></span></h2>
+  <p><button id="exportCsv">Export CSV (Anki)</button> <button id="clearVocab">Delete all</button></p>
+  <table>
+    <thead><tr><th>Word</th><th>Meaning</th><th>Context</th><th></th></tr></thead>
+    <tbody id="vocab"></tbody>
+  </table>
+</main>
+<script src="lib/core.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

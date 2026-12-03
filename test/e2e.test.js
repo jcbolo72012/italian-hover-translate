@@ -1,0 +1,133 @@
+/*
+ * End-to-end test: loads the unpacked extension into Chromium, uses the
+ * offline "mock" translation provider, and drives real mouse/keyboard input.
+ * Set CHROMIUM_PATH to use a specific Chromium build (branded Chrome can't load
+ * unpacked extensions from the command line).
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+const EXT = path.resolve(__dirname, '../src');
+const PAGE = `<!doctype html><html lang="it"><meta charset="utf-8"><body style="font:20px serif;padding:40px">
+<p id="p1">Il gatto dorme. Il cane corre nel parco!</p>
+<p id="p2">La <b>casa</b> è bella.</p>
+<p id="p3">Bevo un bicchiere dell'acqua fresca.</p>
+</body></html>`;
+
+let server, ctx, sw, page, base;
+
+async function wordPoint(id, word) {
+  return page.evaluate(([id, word]) => {
+    const el = document.getElementById(id);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.nodeValue.indexOf(word);
+      if (i >= 0) {
+        const r = document.createRange();
+        r.setStart(n, i); r.setEnd(n, i + word.length);
+        const b = r.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      }
+    }
+    throw new Error('word not found ' + word);
+  }, [id, word]);
+}
+
+async function hover(id, word) {
+  await page.mouse.move(5, 5);
+  const p = await wordPoint(id, word);
+  await page.mouse.move(p.x, p.y, { steps: 3 });
+}
+
+async function cardText() {
+  return page.evaluate(() => {
+    const host = document.getElementById('iht-host');
+    const box = host && host.shadowRoot.querySelector('.box');
+    return box && box.style.display !== 'none' ? box.innerText : '';
+  });
+}
+
+async function waitCard(re) {
+  for (let i = 0; i < 50; i++) {
+    const t = await cardText();
+    if (re.test(t)) return t;
+    await page.waitForTimeout(50);
+  }
+  throw new Error('card never matched ' + re + '; last: ' + (await cardText()));
+}
+
+test.before(async () => {
+  server = http.createServer((_, res) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(PAGE); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}/`;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iht-'));
+  ctx = await chromium.launchPersistentContext(userDataDir, {
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  });
+  sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
+  await new Promise((r) => setTimeout(r, 500)); // let onInstalled write its defaults first
+  await sw.evaluate(() => chrome.storage.sync.set({
+    settings: { enabled: true, sourceLang: 'it', targetLang: 'en', trigger: 'hover', hoverDelay: 50, swapKey: 'Alt', provider: 'mock', disabledSites: [] },
+  }));
+  page = await ctx.newPage();
+  await page.goto(base);
+  await page.waitForTimeout(300);
+});
+
+test.after(async () => { await ctx?.close(); server?.close(); });
+
+test('hover shows contextual gloss with the aligned word marked', async () => {
+  await hover('p1', 'corre');
+  const t = await waitCard(/corre\s*→\s*runs/);
+  assert.match(t, /The dog runs in the park!/);
+  const marked = await page.evaluate(() => document.getElementById('iht-host').shadowRoot.querySelector('mark')?.textContent);
+  assert.equal(marked, 'runs');
+});
+
+test('word split across inline tags and elisions still resolve', async () => {
+  await hover('p2', 'casa');
+  await waitCard(/casa\s*→\s*house/);
+  await hover('p3', 'acqua');
+  await waitCard(/dell'acqua\s*→\s*water/);
+});
+
+test('holding Alt swaps the sentence inline and releasing restores it exactly', async () => {
+  const before = await page.$eval('#p1', (e) => e.innerHTML);
+  await hover('p1', 'cane');
+  await waitCard(/cane\s*→\s*dog/);
+  await page.keyboard.down('Alt');
+  await page.waitForFunction(() => document.getElementById('p1').textContent.includes('The dog runs in the park!'));
+  assert.match(await page.$eval('#p1', (e) => e.textContent), /^Il gatto dorme\. The dog runs in the park!$/);
+  await page.keyboard.up('Alt');
+  await page.waitForFunction((b) => document.getElementById('p1').innerHTML === b, before);
+});
+
+test('pressing S saves the word with its context', async () => {
+  await hover('p1', 'gatto');
+  await waitCard(/gatto\s*→\s*cat/);
+  await page.keyboard.press('s');
+  await waitCard(/saved/);
+  const vocab = await sw.evaluate(async () => (await chrome.storage.local.get('vocab')).vocab);
+  assert.equal(vocab.length, 1);
+  assert.equal(vocab[0].word, 'gatto');
+  assert.equal(vocab[0].gloss, 'cat');
+  assert.equal(vocab[0].sentence, 'Il gatto dorme.');
+});
+
+test('disabling the site stops the card', async () => {
+  await sw.evaluate(async () => {
+    const { settings } = await chrome.storage.sync.get('settings');
+    await chrome.storage.sync.set({ settings: { ...settings, disabledSites: ['127.0.0.1'] } });
+  });
+  await page.waitForTimeout(100);
+  await hover('p1', 'dorme');
+  await page.waitForTimeout(400);
+  assert.equal(await cardText(), '');
+});
