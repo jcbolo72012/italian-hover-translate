@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hover Translate — read any language",
   "short_name": "Hover Translate",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Hover a word in a language you're learning to see its meaning in context, on web pages and PDFs. On-device translation.",
   "permissions": [
     "storage",

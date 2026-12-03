@@ -60,7 +60,7 @@ const ARTICLE = `<!doctype html><html lang="it"><meta charset="utf-8"><title>La 
   await hover('b', 'lupo');
   await page.screenshot({ path: `${OUT}/screenshot-2-idiom.png` });
 
-  await caption('Stuck on a sentence? Hold Alt to swap it into your language.', 'Let go and the original comes back, exactly as it was.');
+  await caption('Stuck on a sentence? Swap it into your language.', 'Click "Whole sentence" on the card, or hold Alt (⌥ Option on Mac). Click anywhere to get the original back.');
   await hover('c', 'giornale');
   await page.keyboard.down('Alt');
   await page.waitForTimeout(500);

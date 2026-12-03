@@ -9,10 +9,10 @@ A browser extension for reading real web pages in a language you're learning. Ho
 | ![hover card](docs/hover.png) | ![AI card](docs/ai-card.png) | ![idiom card](docs/idiom.png) |
 
 - **Hover a word.** After a short pause a card shows the word's meaning, plus the full sentence translation with the matching words highlighted.
-- **Hold <kbd>Alt</kbd>** (<kbd>⌥</kbd> on Mac) to swap the sentence into your language in place. Release to get the original back.
-- **Press <kbd>S</kbd>** to save the word, its dictionary form and its sentence. Your saved words can be exported per language as an Anki-ready CSV.
+- **Whole sentence:** click the button on the card, or hold <kbd>Alt</kbd> (<kbd>⌥ Option</kbd> on Mac), to swap the sentence into your language in place. Releasing the key restores it; a quick tap or the button keeps it until you click anywhere or press <kbd>Esc</kbd>. The buttons work with a mouse alone, which matters on Windows, where Chrome may use <kbd>Alt</kbd> for its menu. You can switch the key to <kbd>Ctrl</kbd> in Settings.
+- **Save** (button, or <kbd>S</kbd>) saves the word, its dictionary form and its sentence. Your saved words can be exported per language as an Anki-ready CSV.
 - **Select text** to translate a phrase.
-- **PDFs too.** On a PDF page a *Read with Hover Translate* button opens it in the built-in reader, where hovering works the same way. You can also open a PDF from your computer via the toolbar popup. In PDFs, holding Alt shows the sentence's translation in a card, because PDF text is drawn as a picture and can't be swapped in place.
+- **PDFs too.** On a PDF page a *Read with Hover Translate* button opens it in the built-in reader, where hovering works the same way. You can also open a PDF from your computer via the toolbar popup. In PDFs, *Whole sentence* (or <kbd>Alt</kbd>) shows the sentence's translation in a card, because PDF text is drawn as a picture and can't be swapped in place.
 - **Any language pair.** You say which language you speak and which ones you're learning. Each paragraph's language is detected, and text already in your language is left alone.
 - <kbd>Esc</kbd> closes the card, <kbd>Alt+Shift+T</kbd> turns the extension on or off, and the toolbar popup can turn it off for a site.
 

@@ -37,7 +37,7 @@
 <div id="bar" data-iht-ignore>
   <img src="../icons/32.png" alt="">
   <span id="title">Hover Translate PDF reader</span>
-  <span class="hint" id="tip">Hover a word · hold Alt for the sentence · S to save</span>
+  <span class="hint" id="tip">Hover a word for its meaning · click <b>Whole sentence</b> on the card for the full translation</span>
   <span class="sp"></span>
   <button id="prev" title="Previous page">‹</button><span id="pageInfo"></span><button id="next" title="Next page">›</button>
   <button id="zoomOut" title="Zoom out">−</button><span id="zoomInfo"></span><button id="zoomIn" title="Zoom in">+</button>
@@ -45,7 +45,7 @@
   <label class="btn" title="Open a PDF from your computer">Open…<input type="file" id="fileInput" accept="application/pdf,.pdf"></label>
   <a id="original" hidden>Original</a>
 </div>
-<div id="viewerContainer" data-iht-pdf>
+<div id="viewerContainer" data-iht-pdf tabindex="-1" style="outline:none">
   <div id="viewer" class="pdfViewer"></div>
 </div>
 <div id="empty" data-iht-ignore><div class="panel" id="panel"></div></div>

@@ -18,13 +18,13 @@ Everything to paste into the [Developer Dashboard](https://chrome.google.com/web
 ```
 Read real websites in the language you're learning, without translating the whole page or switching tabs.
 
-Hover a word and pause: a small card shows what the word means in that sentence, with the full sentence translation underneath and the matching words highlighted. Hold Alt (⌥ on Mac) to swap the whole sentence into your language right in the page, then let go to get the original back.
+Hover a word and pause: a small card shows what the word means in that sentence, with the full sentence translation underneath and the matching words highlighted. Click "Whole sentence" on the card (or hold Alt, ⌥ Option on Mac) to swap the whole sentence into your language right in the page; click anywhere to get the original back.
 
 FEATURES
 • Meaning in context: the card highlights the exact words that match in the sentence translation, not just a dictionary entry.
 • Any language pair: say which language you speak and which ones you're learning. Each paragraph's language is detected, and text already in your language is left alone.
 • On-device and private: uses Chrome's built-in translator, so text stays on your computer. Language packs are a one-time download.
-• Hold Alt to swap a sentence in place, then release to restore it exactly.
+• Whole-sentence translation with one click, or by holding or tapping Alt (⌥ Option on Mac); the original comes back exactly.
 • Select a phrase to translate it.
 • PDFs too: a button on PDF pages opens them in the built-in reader, where hovering works the same way. You can also open PDFs from your computer.
 • Save words with S. Each word keeps its sentence, and your list exports to CSV for Anki, one deck per language.
@@ -82,8 +82,8 @@ Certify all three:
 ```
 No login needed. After install, a welcome page opens: choose "I speak: English",
 "I'm learning: Italian". On the welcome page, hover any word in the "Try it" paragraph
-and pause; a card appears. Hold Alt to swap the sentence; press S to save the word
-(visible in Settings → Vocabulary).
+and pause; a card appears. Click "Whole sentence" on the card to swap the sentence
+(click anywhere to restore); click "Save" to save the word (visible in Settings → Vocabulary).
 
 If the Italian on-device language pack isn't downloaded, the extension falls back to
 online translation (translate.googleapis.com) as disclosed in the privacy policy.

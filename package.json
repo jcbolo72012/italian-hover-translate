@@ -1,6 +1,6 @@
 {
   "name": "italian-hover-translate",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Browser extension: hover Italian words for in-context translation",
   "scripts": {
     "test": "node --test test/core.test.js test/ai.test.js && cd server && node --test test/*.test.js",

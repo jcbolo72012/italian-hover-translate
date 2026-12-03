@@ -104,6 +104,14 @@ test('hover shows contextual gloss with the aligned word marked', async () => {
   assert.equal(marked, 'runs');
 });
 
+test('the card never blocks hovering the next line beneath it', async () => {
+  await hover('p2', 'casa');
+  await waitCard(/casa/);
+  const pt = await wordPoint('p3', 'acqua'); // p3 sits right under the card
+  await page.mouse.move(pt.x, pt.y, { steps: 3 });
+  await waitCard(/acqua/);
+});
+
 test('word split across inline tags and elisions still resolve', async () => {
   await hover('p2', 'casa');
   await waitCard(/casa\s*→\s*≈?\s*house/);
@@ -118,7 +126,40 @@ test('holding Alt swaps the sentence inline and releasing restores it exactly', 
   await page.keyboard.down('Alt');
   await page.waitForFunction(() => document.getElementById('p1').textContent.includes('The dog runs in the park!'));
   assert.match(await page.$eval('#p1', (e) => e.textContent), /^Il gatto dorme\. The dog runs in the park!$/);
+  await page.waitForTimeout(400); // held, not tapped
   await page.keyboard.up('Alt');
+  await page.waitForFunction((b) => document.getElementById('p1').innerHTML === b, before);
+});
+
+test('tapping Alt keeps the sentence swapped; tapping again restores', async () => {
+  const before = await page.$eval('#p1', (e) => e.innerHTML);
+  await hover('p1', 'cane');
+  await waitCard(/cane\s*→\s*≈?\s*dog/);
+  await page.keyboard.press('Alt');
+  await page.waitForTimeout(300);
+  assert.match(await page.$eval('#p1', (e) => e.textContent), /The dog runs in the park!/);
+  await page.mouse.move(5, 5); // a tapped swap survives the pointer leaving
+  await page.waitForTimeout(200);
+  assert.match(await page.$eval('#p1', (e) => e.textContent), /The dog runs in the park!/);
+  await page.keyboard.press('Alt');
+  await page.waitForFunction((b) => document.getElementById('p1').innerHTML === b, before);
+});
+
+test('card buttons work with the mouse alone: Whole sentence, Save; the card stays while you move onto it', async () => {
+  const before = await page.$eval('#p1', (e) => e.innerHTML);
+  await hover('p1', 'corre');
+  await waitCard(/corre/);
+  const box = await page.evaluate(() => { const r = document.getElementById('iht-host').shadowRoot.querySelector('button[data-act=save]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.move(box.x, box.y, { steps: 4 }); // travel from the word onto the card's buttons
+  await page.waitForTimeout(400);
+  assert.match(await cardText(), /corre/, 'card must stay open while the pointer is on it');
+  await page.mouse.click(box.x, box.y);
+  await waitCard(/Saved/);
+  const vocab = await sw.evaluate(async () => (await chrome.storage.local.get('vocab')).vocab);
+  assert.ok(vocab.some((v) => v.word === 'corre'));
+  await page.click('#iht-host >> button[data-act=swap]');
+  await page.waitForFunction(() => document.getElementById('p1').textContent.includes('The dog runs in the park!'));
+  await page.mouse.click(600, 400); // click anywhere restores
   await page.waitForFunction((b) => document.getElementById('p1').innerHTML === b, before);
 });
 
@@ -126,11 +167,11 @@ test('pressing S saves the word with its context', async () => {
   await hover('p1', 'gatto');
   await waitCard(/gatto\s*→\s*≈?\s*cat/);
   await page.keyboard.press('s');
-  await waitCard(/saved/);
+  await waitCard(/[Ss]aved/);
   const vocab = await sw.evaluate(async () => (await chrome.storage.local.get('vocab')).vocab);
-    assert.equal(vocab[0].word, 'gatto');
-  assert.equal(vocab[0].gloss, 'cat');
-  assert.equal(vocab[0].sentence, 'Il gatto dorme.');
+  const g = vocab.find((v) => v.word === 'gatto');
+  assert.equal(g.gloss, 'cat');
+  assert.equal(g.sentence, 'Il gatto dorme.');
 });
 
 test('first install opens the welcome page', async () => {
@@ -153,7 +194,7 @@ test('AI analysis upgrades the card with lemma, grammar note and exact match', a
   assert.match(t, /verb/);
   assert.match(t, /3rd person singular, present/);
   await hover('p1', 'nel');
-  assert.match(await waitCard(/✦ AI/), /nel = in \+ il/);
+  await waitCard(/nel = in \+ il/);
 });
 
 test('AI groups idioms and highlights the whole expression', async () => {
@@ -163,7 +204,7 @@ test('AI groups idioms and highlights the whole expression', async () => {
   const hl = await page.evaluate(() => [...CSS.highlights.get('iht-word')][0].toString());
   assert.equal(hl, 'In bocca al lupo');
   await page.keyboard.press('s');
-  await waitCard(/saved/);
+  await waitCard(/[Ss]aved/);
   const vocab = await sw.evaluate(async () => (await chrome.storage.local.get('vocab')).vocab);
   const e = vocab.find((v) => v.word === 'In bocca al lupo');
   assert.equal(e.gloss, 'good luck');
@@ -235,7 +276,32 @@ test('PDF reader: hover words in a PDF, sentences span lines, Alt shows the sent
   assert.match(await pdfCard(p), /bocca al lupo\s*→\s*good luck/i);
   await p.keyboard.down('Alt');
   await p.waitForFunction(() => /good luck/i.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.sent.big')?.textContent || ''));
+  await p.waitForTimeout(400);
   await p.keyboard.up('Alt');
+  await p.waitForFunction(() => !document.getElementById('iht-host')?.shadowRoot.querySelector('.sent.big') || document.getElementById('iht-host').shadowRoot.querySelector('.box').style.display === 'none');
+
+  // Tap = toggle: the sentence stays after release, and the "Show original" button closes it.
+  pt = await textLayerPoint(p, 'corre');
+  await p.mouse.move(pt.x, pt.y, { steps: 3 });
+  await p.waitForFunction(() => /corre/.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.box')?.innerText || ''));
+  await p.keyboard.press('Alt');
+  await p.waitForTimeout(500);
+  assert.match(await pdfCard(p), /On Sunday morning the dog runs/);
+  await p.click('#iht-host >> button[data-act=swap]');
+  await p.waitForTimeout(200);
+  assert.doesNotMatch(await pdfCard(p), /On Sunday morning the dog runs in the park while/);
+
+  // The button alone, with no keyboard (e.g. Windows, where Chrome keeps Alt for its menu).
+  await p.mouse.move(5, 5);
+  await p.waitForTimeout(400);
+  await p.mouse.move(pt.x, pt.y, { steps: 3 });
+  await p.waitForFunction(() => !!document.getElementById('iht-host')?.shadowRoot.querySelector('button[data-act=swap]') &&
+    document.getElementById('iht-host').shadowRoot.querySelector('.box').style.display !== 'none' && /corre/.test(document.getElementById('iht-host').shadowRoot.querySelector('.box').innerText));
+  await p.click('#iht-host >> button[data-act=swap]');
+  await p.waitForFunction(() => /On Sunday morning/.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.sent.big')?.textContent || ''));
+  await p.mouse.click(5, 300); // click elsewhere closes it
+  await p.waitForTimeout(200);
+  assert.equal(await p.evaluate(() => !!document.getElementById('iht-host').shadowRoot.querySelector('.sent.big') && document.getElementById('iht-host').shadowRoot.querySelector('.box').style.display !== 'none'), false);
   await p.close();
   await setSettings({});
 });

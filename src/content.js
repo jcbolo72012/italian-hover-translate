@@ -26,6 +26,8 @@
   let rafPending = false;
   let current = null; // hovered hit
   let showTimer = null;
+  let switchTimer = null; // grace period before leaving a visible card for another word
+  const keySwap = { down: 0, tapped: false, cancelled: false }; // swap key: hold = peek, tap = toggle
   let swapped = null; // { saved: [...], range }
   let card = null; // { host, root, box }
   let cardData = null; // what the visible card shows (for saving)
@@ -292,11 +294,12 @@
     const host = document.createElement('div');
     host.id = 'iht-host';
     host.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;';
+    // The host lets clicks through; only the card itself (with its buttons) takes the pointer.
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
       .box{position:fixed;max-width:380px;min-width:150px;font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;
         background:#fffdf6;color:#1d1d1f;border:1px solid #e6dcc0;border-radius:10px;padding:8px 11px;
-        box-shadow:0 6px 24px rgba(0,0,0,.18);display:none;text-align:start}
+        box-shadow:0 6px 24px rgba(0,0,0,.18);display:none;flex-direction:column;text-align:start;pointer-events:none}
       .hd{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
       .src{font-style:italic;color:#7a6a3a}
       .arrow{color:#aaa}
@@ -310,7 +313,14 @@
       .sent{margin-top:6px;padding-top:6px;border-top:1px solid #eee5cc;color:#333}
       .sent.big{margin:0;padding:2px 0;border:0;font-size:16px;color:#1d1d1f}
       mark{background:rgba(255,200,0,.5);color:inherit;border-radius:3px;padding:0 1px}
-      .ft{margin-top:5px;font-size:11px;color:#a59c84;display:flex;justify-content:space-between;gap:8px}
+      /* The action row sits at the top, next to the hovered word; only the buttons take the pointer,
+         so the rest of the card never blocks hovering the text beneath it. */
+      .ft{order:-1;margin:0 0 6px;font-size:11px;color:#a59c84;display:flex;justify-content:space-between;align-items:center;gap:8px}
+      .acts{display:flex;gap:5px}
+      .acts button{pointer-events:auto;font:600 11.5px system-ui,-apple-system,Segoe UI,sans-serif;color:#5d5026;background:#f6eed6;border:1px solid #e6dcc0;
+        border-radius:6px;padding:2px 8px;cursor:pointer}
+      .acts button:hover{background:#efe2b8}
+      .acts button.on{background:#d8efd9;border-color:#a9d6ad;color:#22662b}
       .saved{color:#2a8a4a;font-weight:600}
       .err{color:#b00}
       .loading{color:#999}
@@ -318,20 +328,32 @@
         .box{background:#25231e;color:#eee;border-color:#4a4434}
         .src,.lemma{color:#d9c48a}.sent{color:#ddd;border-color:#3d382b}.meta,.note{color:#aaa}
         .tag{background:#3d382b;color:#d9c48a}
-      }</style><div class="box" role="tooltip"></div>`;
+        .acts button{background:#3d382b;border-color:#4a4434;color:#e8d8a8}
+      }</style><div class="box" role="dialog"></div>`;
     document.documentElement.appendChild(host);
     card = { host, root, box: root.querySelector('.box') };
+    card.box.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button[data-act]');
+      if (!b) return;
+      e.preventDefault();
+      if (b.dataset.act === 'save') saveCurrent();
+      if (b.dataset.act === 'swap') {
+        if (swapped) restoreSwap();
+        else if (current) swapSentence(current, { sticky: true });
+      }
+    });
     return card;
   }
 
   function placeCard(rect) {
     const { box } = ensureCard();
-    box.style.display = 'block';
+    box.style.display = 'flex';
     box.style.left = '0px'; box.style.top = '0px';
     const w = box.offsetWidth, h = box.offsetHeight;
     const left = Math.min(Math.max(8, rect.left), window.innerWidth - w - 8);
-    let top = rect.bottom + 8;
-    if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 8);
+    // Close to the word, so the pointer can move onto the card without crossing other words.
+    let top = rect.bottom + 3;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 3);
     box.style.left = left + 'px';
     box.style.top = top + 'px';
   }
@@ -352,9 +374,31 @@
     cardData = null;
   }
 
-  function footer(status) {
-    const k = settings.swapKey === 'Alt' ? (navigator.platform.startsWith('Mac') ? '⌥' : 'Alt') : settings.swapKey;
-    return `<div class="ft"><span>hold ${esc(k)}: swap sentence · S: save</span><span class="status">${status || ''}</span></div>`;
+  function cardVisible() { return !!(card && card.box.style.display !== 'none'); }
+
+  /** Is the pointer on (or just around) the card's buttons? */
+  function overCard(pad = 6) {
+    if (!cardVisible()) return false;
+    const acts = card.root.querySelector('.acts');
+    if (!acts) return false;
+    const r = acts.getBoundingClientRect();
+    return pointer.x >= r.left - pad && pointer.x <= r.right + pad && pointer.y >= r.top - pad && pointer.y <= r.bottom + pad;
+  }
+
+  const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  function keyName() {
+    if (settings.swapKey === 'Alt') return IS_MAC ? '⌥ Option' : 'Alt';
+    if (settings.swapKey === 'Control') return IS_MAC ? '⌃ Control' : 'Ctrl';
+    return settings.swapKey;
+  }
+
+  /** Card footer: buttons that work with a mouse anywhere, plus the shortcuts as tooltips. */
+  function footer(status, { swap = true } = {}) {
+    const swapBtn = swap
+      ? `<button data-act="swap" class="${swapped ? 'on' : ''}" title="Translate the whole sentence (or hold/tap ${esc(keyName())})">${swapped ? 'Show original' : 'Whole sentence'}</button>`
+      : '';
+    return `<div class="ft"><span class="acts">${swapBtn}<button data-act="save" title="Save to your vocabulary (S)">Save</button></span>` +
+      `<span class="status">${status || ''}</span></div>`;
   }
 
   /* ---------------- hover flow ---------------- */
@@ -377,17 +421,50 @@
     clearHover();
   }
 
+  let lastPointer = { x: -1, y: -1 };
   function process() {
     rafPending = false;
+    try { step(); } finally { lastPointer = pointer; }
+  }
+
+  function step() {
+    if (overCard()) { clearTimeout(switchTimer); return; } // reading or clicking the card
     if (swapped) {
-      if (!rectsContain(swapped.range, pointer.x, pointer.y, 6)) restoreSwap();
+      // A held-key swap ends when the pointer leaves the sentence; a tapped/clicked one stays until click or Esc.
+      if (!swapped.sticky && !rectsContain(swapped.range, pointer.x, pointer.y, 12)) restoreSwap();
       return;
     }
     if (!isActive() || selectionMode) return;
     const hit = hitTest(pointer.x, pointer.y);
-    if (!hit) { if (current) clearHover(); return; }
-    if (sameHit(hit, current)) return;
+    if (sameHit(hit, current)) { clearTimeout(switchTimer); return; }
+    if (!hit && !current && !cardVisible()) return;
+    clearTimeout(switchTimer);
+    if (cardVisible() && (!hit || headingToCard())) {
+      // Moving toward the card (or across a gap): give the pointer a moment to reach its buttons.
+      switchTimer = setTimeout(() => { if (!overCard()) goTo(hitTest(pointer.x, pointer.y)); }, Math.max(300, settings.hoverDelay));
+      return;
+    }
+    goTo(hit);
+  }
+
+  /** Is the pointer on the card's side of the hovered word (where it passes on the way to the buttons)? */
+  function headingToCard() {
+    if (!current || !current.wordRange) return false;
+    const w = current.wordRange.getBoundingClientRect();
+    const c = card.box.getBoundingClientRect();
+    if (c.top >= w.bottom - 1 ? pointer.y > w.bottom - 1 : pointer.y < w.top + 1) return true; // between word and card
+    // Otherwise: is the pointer getting closer to the buttons (e.g. a diagonal move along the line)?
+    const acts = card.root.querySelector('.acts');
+    if (!acts) return false;
+    const r = acts.getBoundingClientRect();
+    const dist = (p) => Math.hypot(Math.max(r.left - p.x, 0, p.x - r.right), Math.max(r.top - p.y, 0, p.y - r.bottom));
+    return dist(pointer) < dist(lastPointer) - 0.5;
+  }
+
+  function goTo(hit) {
+    if (hit && sameHit(hit, current)) return;
     clearHover();
+    if (!hit) return;
     current = hit;
     if (settings.trigger === 'modifier' && !shiftHeld) return;
     showTimer = setTimeout(() => showFor(hit), settings.hoverDelay);
@@ -517,7 +594,7 @@
 
   /* ---------------- inline sentence swap ---------------- */
 
-  async function swapSentence(hit) {
+  async function swapSentence(hit, { sticky = false, fromKey = false } = {}) {
     const sl = hit.index.lang;
     let translation;
     try {
@@ -525,13 +602,18 @@
       translation = a ? a.translation : (await translate(hit.sentence.text, sl)).translation;
     } catch (_) { return; }
     if (!sameHit(hit, current) || swapped) return;
+    if (fromKey && keySwap.cancelled) return; // key was released before the translation arrived
+    if (fromKey && keySwap.tapped) sticky = true;
     const { index, sentence } = hit;
     if (index.pdf) {
       // PDF text is drawn on a canvas; the text layer is invisible, so show the sentence in a card instead.
-      swapped = { saved: [], range: hit.sentenceRange, card: true };
+      const keep = cardData;
+      swapped = { saved: [], range: hit.sentenceRange, card: true, sticky };
       setHL('iht-word', null);
       setHL('iht-swap', hit.sentenceRange);
-      renderCard(`<div class="sent big" dir="${dir(settings.nativeLang)}">${esc(translation)}</div>`, hit.sentenceRange.getBoundingClientRect());
+      renderCard(`<div class="sent big" dir="${dir(settings.nativeLang)}">${esc(translation)}</div>` +
+        footer(sticky ? 'click anywhere or Esc to close' : ''), hit.sentenceRange.getBoundingClientRect());
+      cardData = keep; // Save still saves the hovered word
       return;
     }
     const saved = [];
@@ -550,7 +632,7 @@
     const range = document.createRange();
     range.setStart(first.node, first.start);
     range.setEnd(first.node, first.start + translation.length);
-    swapped = { saved, range };
+    swapped = { saved, range, sticky };
     hideCard();
     setHL('iht-word', null);
     setHL('iht-sentence', null);
@@ -592,7 +674,7 @@
       cardData = { word: text, gloss: r.translation, lemma: '', sentence: text, translation: r.translation, sl, tl: settings.nativeLang };
       renderCard(`<div class="hd"><span class="src" dir="${dir(sl)}">${esc(text)}</span></div>` +
         `<div class="sent" dir="${dir(settings.nativeLang)}">${esc(r.translation)}</div>` +
-        `<div class="ft"><span>S: save · Esc: close</span></div>`, rect);
+        footer('', { swap: false }), rect);
     } catch (e) {
       renderCard(`<div class="err">Translation failed: ${esc(e.message)}</div>`, rect);
     }
@@ -606,8 +688,9 @@
     const { vocab = [] } = await chrome.storage.local.get('vocab');
     if (!vocab.some((v) => v.word === entry.word && v.sentence === entry.sentence)) vocab.push(entry);
     await chrome.storage.local.set({ vocab });
-    const ft = card && card.root.querySelector('.ft');
-    if (ft) ft.innerHTML = '<span class="saved">★ saved to vocabulary</span>';
+    const btn = card && card.root.querySelector('button[data-act=save]');
+    if (btn) { btn.textContent = '★ Saved'; btn.classList.add('on'); }
+    setStatus('<span class="saved">saved to vocabulary</span>');
   }
 
   /* ---------------- PDFs ---------------- */
@@ -630,17 +713,34 @@
     schedule();
   }, { passive: true, capture: true });
 
-  document.addEventListener('mousedown', () => { if (selectionMode) { selectionMode = false; hideCard(); } }, true);
+  const onCard = (e) => !!(card && e.composedPath().includes(card.host));
+
+  document.addEventListener('mousedown', (e) => {
+    if (onCard(e)) return;
+    if (swapped && swapped.sticky) restoreSwap();
+    if (selectionMode) { selectionMode = false; hideCard(); }
+  }, true);
   document.addEventListener('mouseup', (e) => {
-    if (!isActive() || e.button !== 0) return;
+    if (!isActive() || e.button !== 0 || onCard(e)) return;
     setTimeout(translateSelection, 0);
   }, true);
 
+  function isSwapKey(e) {
+    if (e.key === settings.swapKey) return true;
+    // Some layouts report Option/Alt only through `code`.
+    return settings.swapKey === 'Alt' ? /^Alt(Left|Right)$/.test(e.code) : settings.swapKey === 'Control' && /^Control(Left|Right)$/.test(e.code);
+  }
+
   window.addEventListener('keydown', (e) => {
     if (!isActive()) return;
-    if (e.key === settings.swapKey) {
+    if (isSwapKey(e)) {
       if (settings.swapKey === 'Alt') e.preventDefault();
-      if (!e.repeat && current && !swapped) swapSentence(current);
+      if (e.repeat) return;
+      if (swapped && swapped.sticky) { restoreSwap(); keySwap.down = 0; return; } // second tap turns it off
+      keySwap.down = Date.now();
+      keySwap.tapped = false;
+      keySwap.cancelled = false;
+      if (current && !swapped) swapSentence(current, { fromKey: true });
       return;
     }
     if (e.key === 'Shift' && settings.trigger === 'modifier') { shiftHeld = true; current = null; schedule(); return; }
@@ -653,13 +753,30 @@
   }, true);
 
   window.addEventListener('keyup', (e) => {
-    if (e.key === settings.swapKey) {
+    if (isSwapKey(e)) {
       if (settings.swapKey === 'Alt') e.preventDefault(); // stop Firefox/Windows menu bar
-      restoreSwap();
+      if (!keySwap.down) return;
+      const held = Date.now() - keySwap.down;
+      keySwap.down = 0;
+      if (held < 350) {
+        keySwap.tapped = true; // quick tap: keep the sentence until click, Esc or another tap
+        if (swapped) { swapped.sticky = true; if (swapped.card) setStatus('click anywhere or Esc to close'); }
+      } else {
+        keySwap.cancelled = true;
+        restoreSwap();
+      }
     }
     if (e.key === 'Shift') shiftHeld = false;
   }, true);
 
   window.addEventListener('blur', reset);
-  window.addEventListener('scroll', () => { if (card && card.box.style.display !== 'none' && !selectionMode) clearHover(); }, { passive: true, capture: true });
+  // Scrolling (including trackpad momentum) moves the card with its word instead of forgetting the word.
+  window.addEventListener('scroll', () => {
+    if (!cardVisible() || selectionMode) return;
+    const range = swapped && swapped.card ? swapped.range : current && current.wordRange;
+    if (!range) return;
+    const r = range.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight || (!r.width && !r.height)) { if (!swapped) clearHover(); return; }
+    placeCard(r);
+  }, { passive: true, capture: true });
 })();

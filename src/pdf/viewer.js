@@ -70,6 +70,9 @@ async function openData(data, name) {
   }
   viewer.setDocument(pdf);
   linkService.setDocument(pdf);
+  // Take keyboard focus so shortcut keys (Option/Alt, S, arrows) work without clicking the page first.
+  window.focus();
+  $('viewerContainer').focus({ preventScroll: true });
   const meta = await pdf.getMetadata().catch(() => null);
   const metaTitle = meta && meta.info && String(meta.info.Title || '').trim();
   const title = (metaTitle && !/^(about:blank|untitled|microsoft word - )/i.test(metaTitle) && metaTitle) || name || 'PDF';
