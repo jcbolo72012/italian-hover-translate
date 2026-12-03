@@ -1,5 +1,7 @@
 # Hover Translate
 
+[![CI](https://github.com/jcbolo72012/italian-hover-translate/actions/workflows/ci.yml/badge.svg)](https://github.com/jcbolo72012/italian-hover-translate/actions/workflows/ci.yml)
+
 A browser extension for reading real web pages in a language you're learning. Hover a word to see what it means **in that sentence**, without translating the whole page or leaving it.
 
 | Quick card | With AI analysis | Idioms |
@@ -83,8 +85,8 @@ npm run package           # zip src/ for the stores
 
 The e2e suite uses the offline mock translation and mock AI settings, so it needs no network. It covers hover, inline tags, elisions, the Alt swap and exact restore, saving, language detection, AI lemma/notes, idiom grouping, the welcome page, and per-site disabling.
 
-## Before publishing
+## Publishing
 
-- **Privacy policy.** Page text is sent to Google when online translation is used, and to the chosen AI service when AI is on. The store listing has to say so.
-- **The Google endpoint is unofficial.** For a store release, consider making online translation opt-in, or replacing it with an official API on the server.
-- **The offscreen document** declares the `DOM_PARSER` reason. No reason fits on-device AI exactly, so say this in the review notes.
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: static manifest checks, unit and server tests, the browser tests in Chromium, then it packages `hover-translate.zip` as a downloadable artifact.
+- **Chrome Web Store**: everything to paste into the dashboard (description, permission justifications, data disclosures, reviewer notes) is in [`docs/store/LISTING.md`](docs/store/LISTING.md). The privacy policy is [`docs/store/PRIVACY.md`](docs/store/PRIVACY.md). Screenshots and the promo tile are in `docs/store/`, regenerated with `npm run store:screenshots`.
+- **Free users don't need the server.** On-device translation, online translation and your own API key all work without an account. The server, and any future payment step, is only for people who want AI without their own key.

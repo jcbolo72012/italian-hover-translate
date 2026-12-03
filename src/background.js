@@ -76,6 +76,17 @@ const MOCK_DICT = {
   parco: 'park', casa: 'house', bella: 'beautiful', è: 'is', acqua: 'water', fresca: 'fresh', bevo: 'I drink',
   un: 'a', bicchiere: 'glass', "dell'acqua": 'of water', domani: 'tomorrow', ho: 'I have', esame: 'exam', "l'esame": 'the exam',
 };
+Object.assign(MOCK_DICT, {
+  domenica: 'Sunday', mattina: 'morning', mentre: 'while', sul: 'on the', divano: 'sofa', mia: 'my',
+  amica: 'friend', scritto: 'wrote', leggo: 'read', giornale: 'newspaper', italiano: 'Italian',
+});
+// Whole-sentence translations for the demo article used in store screenshots.
+const MOCK_SENTENCES = {
+  'Domenica mattina il cane corre nel parco mentre il gatto dorme sul divano.': 'On Sunday morning the dog runs in the park while the cat sleeps on the sofa.',
+  "Domani ho l'esame di italiano.": 'Tomorrow I have my Italian exam.',
+  'La mia amica mi ha scritto: «In bocca al lupo!»': 'My friend wrote to me: "Good luck!"',
+  "Bevo un bicchiere d'acqua fresca e leggo il giornale.": 'I drink a glass of fresh water and read the newspaper.',
+};
 const MOCK_ALTS = { corre: ['run', 'race'], casa: ['house', 'home'], gatto: ['cat'] };
 
 const fast = {
@@ -112,7 +123,7 @@ const fast = {
     if (!/\s/.test(w) && (MOCK_DICT[w] || MOCK_ALTS[w])) {
       return { translation: MOCK_DICT[w] || w, alternatives: MOCK_ALTS[w] || [], byPos: [], detected: 'it', via: 'mock' };
     }
-    const translation = text.replace(/[\p{L}']+/gu, (m) => {
+    const translation = MOCK_SENTENCES[text.trim()] || text.replace(/[\p{L}']+/gu, (m) => {
       const t = MOCK_DICT[m.toLowerCase()];
       if (!t) return m;
       return m[0] === m[0].toUpperCase() ? t[0].toUpperCase() + t.slice(1) : t;
@@ -174,6 +185,9 @@ const MOCK_LEMMA = {
   corre: ['correre', 'verb', '3rd person singular, present'], dorme: ['dormire', 'verb', '3rd person singular, present'],
   nel: ['in', 'prep', 'nel = in + il'], gatto: ['gatto', 'noun', 'masculine'], cane: ['cane', 'noun', 'masculine'],
   casa: ['casa', 'noun', 'feminine'], bella: ['bello', 'adj', 'feminine singular'],
+  sul: ['su', 'prep', 'sul = su + il'], leggo: ['leggere', 'verb', '1st person singular, present'],
+  bevo: ['bere', 'verb', '1st person singular, present'], scritto: ['scrivere', 'verb', 'ha scritto = passato prossimo'],
+  amica: ['amico', 'noun', 'feminine'], fresca: ['fresco', 'adj', 'feminine singular'], ho: ['avere', 'verb', '1st person singular, present'],
 };
 
 function mockAnalysis(sentences, sl) {
@@ -182,14 +196,15 @@ function mockAnalysis(sentences, sl) {
       const toks = IHT.words(text, sl).map((w) => w.word);
       const lower = toks.map((t) => t.toLowerCase());
       const links = [];
-      let translation = text;
+      let translation = MOCK_SENTENCES[text] || text;
+      const fixed = !!MOCK_SENTENCES[text];
       const idiom = lower.join(' ').indexOf('in bocca al lupo');
       if (idiom >= 0) {
         const i0 = lower.indexOf('in');
         links.push({ src: [i0, i0 + 1, i0 + 2, i0 + 3], tgt: 'good luck', lemma: 'in bocca al lupo', pos: 'idiom', note: 'said before an exam or challenge' });
-        translation = translation.replace(/in bocca al lupo/i, 'good luck');
+        if (!fixed) translation = translation.replace(/in bocca al lupo/i, 'good luck');
       }
-      translation = translation.replace(/[\p{L}']+/gu, (m) => {
+      if (!fixed) translation = translation.replace(/[\p{L}']+/gu, (m) => {
         const t = MOCK_DICT[m.toLowerCase()];
         if (!t) return m;
         return m[0] === m[0].toUpperCase() ? t[0].toUpperCase() + t.slice(1) : t;

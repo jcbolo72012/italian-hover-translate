@@ -76,7 +76,8 @@ test.before(async () => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iht-'));
   ctx = await chromium.launchPersistentContext(userDataDir, {
     headless: true,
-    executablePath: process.env.CHROMIUM_PATH || undefined,
+    // Playwright's default headless shell can't load extensions; the full Chromium build can.
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));

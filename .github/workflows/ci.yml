@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check manifest and pages
+        run: node scripts/check-extension.mjs
+
+      - name: Unit + server tests
+        run: npm test
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests (extension loaded in Chromium)
+        run: npm run test:e2e
+
+      - name: Package extension
+        run: npm run package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hover-translate-${{ github.sha }}
+          path: hover-translate.zip
+          if-no-files-found: error

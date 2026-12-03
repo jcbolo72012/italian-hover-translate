@@ -128,6 +128,7 @@ async function load() {
   $('apiKey').value = secrets.apiKey || '';
   $('cloudToken').value = secrets.cloudToken || '';
   if (s.aiMode === 'mock') $('mockRadio').hidden = false;
+  if (s.fastProvider !== 'mock') $('fastProvider').querySelector('option[value=mock]').remove(); // test-only
   document.querySelector(`input[name=aiMode][value=${s.aiMode}]`).checked = true;
   renderAi();
   renderPacks();
@@ -177,7 +178,7 @@ async function loadVocab() {
   tbody.replaceChildren();
   shown.slice().reverse().forEach((v) => {
     const tr = document.createElement('tr');
-    const cells = [v.word + (v.lemma && v.lemma !== v.word ? `\n(${v.lemma})` : ''), v.gloss, `${v.sentence}\n→ ${v.translation}`];
+    const cells = [v.word + (v.lemma && v.lemma.toLowerCase() !== v.word.toLowerCase() ? `\n(${v.lemma})` : ''), v.gloss, `${v.sentence}\n→ ${v.translation}`];
     cells.forEach((text, i) => {
       const td = document.createElement('td');
       td.textContent = text;
