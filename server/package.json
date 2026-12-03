@@ -1,0 +1,11 @@
+{
+  "name": "hover-translate-ai-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "token": "node scripts/create-token.mjs",
+    "test": "node --test test/*.test.js"
+  }
+}

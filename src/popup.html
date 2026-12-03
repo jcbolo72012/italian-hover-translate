@@ -9,10 +9,14 @@
   <h1>Hover Translate</h1>
   <label class="row"><span>Enabled</span><input type="checkbox" id="enabled"></label>
   <label class="row"><span>On this site (<span id="host"></span>)</span><input type="checkbox" id="site"></label>
-  <div class="row"><span>Languages</span><span><b id="sl"></b> → <b id="tl"></b></span></div>
+  <div class="row"><span>Learning</span><b id="langs" style="text-align:right"></b></div>
+  <div class="row"><span>AI analysis</span><b id="ai"></b></div>
   <div class="row"><span>Saved words</span><b id="count">0</b></div>
   <p class="hint">Hover a word for its meaning. Hold <kbd>Alt</kbd> to swap the sentence. Press <kbd>S</kbd> to save a word. Select text to translate a phrase.</p>
+  <button id="setup" class="primary" hidden>Finish setup</button>
   <button id="options">Settings &amp; vocabulary</button>
+  <script src="lib/core.js"></script>
+  <script src="ui.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

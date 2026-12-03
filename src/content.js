@@ -1,4 +1,11 @@
-/* Content script: hover a word -> contextual gloss; hold Alt -> swap sentence inline. */
+/*
+ * Content script: hover a word -> meaning in context; hold Alt -> swap the sentence;
+ * select text -> translate the phrase; S -> save to vocabulary.
+ *
+ * Two layers: a fast translation (on-device or online) draws the card at once with a
+ * heuristic word match; if AI is enabled, one call per paragraph returns an exact
+ * word-by-word alignment (plus lemma, part of speech, notes, idioms) and the card upgrades.
+ */
 (() => {
   'use strict';
   if (window.__ihtLoaded) return;
@@ -7,20 +14,20 @@
   const C = globalThis.IHT;
   const HL = typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function';
 
-  let settings = {
-    enabled: true, sourceLang: 'it', targetLang: 'en', trigger: 'hover',
-    hoverDelay: 250, swapKey: 'Alt', disabledSites: [],
-  };
+  let settings = C.normalizeSettings({});
   let pointer = { x: -1, y: -1 };
   let rafPending = false;
-  let current = null; // the hovered hit
+  let current = null; // hovered hit
   let showTimer = null;
   let swapped = null; // { saved: [...], range }
   let card = null; // { host, root, box }
   let cardData = null; // what the visible card shows (for saving)
   let selectionMode = false;
   let shiftHeld = false;
-  const pageCache = new Map();
+  const tCache = new Map(); // fast translations: sl|text -> Promise
+  const aCache = new Map(); // AI analyses: sl|sentence -> Promise<analysis|null>
+  const langCache = new Map(); // block text -> Promise<lang|null>
+  const blockLang = new WeakMap(); // block element -> detected lang
 
   /* ---------------- settings ---------------- */
 
@@ -28,28 +35,58 @@
     return settings.enabled && !(settings.disabledSites || []).includes(location.hostname);
   }
 
-  chrome.storage.sync.get('settings').then((r) => { settings = { ...settings, ...(r.settings || {}) }; });
+  chrome.storage.sync.get('settings').then((r) => { settings = C.normalizeSettings(r.settings); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'sync' && changes.settings) {
-      settings = { ...settings, ...(changes.settings.newValue || {}) };
-      pageCache.clear();
+      settings = C.normalizeSettings(changes.settings.newValue);
+      tCache.clear(); aCache.clear(); langCache.clear();
       if (!isActive()) reset();
     }
   });
 
-  /* ---------------- translation ---------------- */
+  /* ---------------- background calls ---------------- */
 
-  function translate(text) {
-    const key = settings.sourceLang + '|' + settings.targetLang + '|' + text;
-    if (!pageCache.has(key)) {
-      const p = chrome.runtime.sendMessage({ type: 'translate', text }).then((r) => {
-        if (!r || !r.ok) throw new Error((r && r.error) || 'no response');
-        return r.result;
-      });
-      p.catch(() => pageCache.delete(key));
-      pageCache.set(key, p);
+  async function ask(msg) {
+    const r = await chrome.runtime.sendMessage(msg);
+    if (!r || !r.ok) throw new Error((r && r.error) || 'no response');
+    return r;
+  }
+
+  function translate(text, sl) {
+    const key = sl + '|' + settings.nativeLang + '|' + text;
+    if (!tCache.has(key)) {
+      const p = ask({ type: 'translate', text, sl, tl: settings.nativeLang }).then((r) => r.result);
+      p.catch(() => tCache.delete(key));
+      tCache.set(key, p);
     }
-    return pageCache.get(key);
+    return tCache.get(key);
+  }
+
+  function detectLang(index) {
+    const sample = index.text.slice(0, 400);
+    if (!langCache.has(sample)) {
+      langCache.set(sample, ask({ type: 'detect', text: sample }).then((r) => r.lang).catch(() => null));
+    }
+    return langCache.get(sample);
+  }
+
+  /** AI analysis of one sentence; batches the paragraph's uncached sentences into one request. */
+  function analysisFor(index, sentence, sl) {
+    if (settings.aiMode === 'off') return Promise.resolve(null);
+    const k = (t) => sl + '|' + t;
+    if (!aCache.has(k(sentence.text))) {
+      const i = index.sentences.indexOf(sentence);
+      const batch = index.sentences.slice(Math.max(0, i - 2)).map((s) => s.text)
+        .filter((t) => !aCache.has(k(t)) && t.length <= 600).slice(0, 12);
+      if (!batch.includes(sentence.text)) batch.unshift(sentence.text);
+      const req = ask({ type: 'analyze', sl, tl: settings.nativeLang, sentences: batch }).then((r) => r.analyses);
+      batch.forEach((t, j) => {
+        const p = req.then((a) => a[j]);
+        p.catch(() => aCache.delete(k(t)));
+        aCache.set(k(t), p);
+      });
+    }
+    return aCache.get(k(sentence.text));
   }
 
   /* ---------------- DOM text indexing ---------------- */
@@ -69,9 +106,16 @@
 
   function skippable(el) {
     for (let e = el; e; e = e.parentElement) {
-      if (SKIP_TAGS.has(e.tagName) || e.isContentEditable || e.id === 'iht-host') return true;
+      if (SKIP_TAGS.has(e.tagName) || e.isContentEditable || e.id === 'iht-host' || e.hasAttribute('data-iht-ignore')) return true;
     }
     return false;
+  }
+
+  function guessLang(block) {
+    if (blockLang.has(block)) return blockLang.get(block);
+    const tagged = block.closest('[lang]');
+    const l = tagged && C.baseLang(tagged.getAttribute('lang'));
+    return l && l !== settings.nativeLang ? l : settings.learning[0];
   }
 
   /** Concatenate the text under a block, remembering which node each offset came from. */
@@ -90,7 +134,8 @@
       text += n.nodeValue;
       if (text.length > 20000) break;
     }
-    return { block, text, segs, sentences: C.splitSentences(text, settings.sourceLang) };
+    const lang = guessLang(block);
+    return { block, text, segs, lang, sentences: C.splitSentences(text, lang) };
   }
 
   function rangeFor(index, start, end) {
@@ -131,21 +176,22 @@
     if (!c || !c.node || c.node.nodeType !== Node.TEXT_NODE) return null;
     if (skippable(c.node.parentElement)) return null;
     const block = blockOf(c.node);
+    if (blockLang.get(block) === settings.nativeLang) return null; // already in your language
     const index = buildIndex(block);
     const seg = index.segs.find((s) => s.node === c.node);
     if (!seg) return null;
-    let offset = seg.start + c.offset;
+    const offset = seg.start + c.offset;
     // caret may sit just after the last char of the word
-    let word = C.findWordAt(index.text, offset) || C.findWordAt(index.text, offset - 1);
+    const word = C.findWordAt(index.text, offset, index.lang) || C.findWordAt(index.text, offset - 1, index.lang);
     if (!word) return null;
     const wordRange = rangeFor(index, word.start, word.end);
     if (!wordRange || !rectsContain(wordRange, x, y)) return null;
     const sentence = C.sentenceAt(index.sentences, word.start);
     if (!sentence) return null;
-    const sentWords = C.words(sentence.text);
+    const sentWords = C.words(sentence.text, index.lang);
     const wi = sentWords.findIndex((w) => w.start + sentence.start === word.start);
     return {
-      index, word, sentence, wordRange,
+      index, word, sentence, wordRange, sentWords, wi,
       sentenceRange: rangeFor(index, sentence.start, sentence.end),
       relPos: sentWords.length > 1 ? Math.max(0, wi) / (sentWords.length - 1) : 0,
     };
@@ -179,24 +225,29 @@
     host.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;';
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
-      .box{position:fixed;max-width:360px;min-width:140px;font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;
+      .box{position:fixed;max-width:380px;min-width:150px;font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;
         background:#fffdf6;color:#1d1d1f;border:1px solid #e6dcc0;border-radius:10px;padding:8px 11px;
-        box-shadow:0 6px 24px rgba(0,0,0,.18);display:none;}
+        box-shadow:0 6px 24px rgba(0,0,0,.18);display:none;text-align:start}
       .hd{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
       .src{font-style:italic;color:#7a6a3a}
       .arrow{color:#aaa}
       .gloss{font-weight:650;font-size:15px}
-      .alts{color:#666;font-size:12px;margin-top:2px}
-      .alts b{font-weight:500;color:#999}
+      .approx{color:#b3a77f;font-weight:400;margin-right:1px}
+      .meta{color:#666;font-size:12px;margin-top:2px}
+      .meta b{font-weight:500;color:#999}
+      .lemma{font-weight:600;color:#7a6a3a}
+      .note{color:#555;font-size:12.5px;margin-top:3px}
+      .tag{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:6px;background:#efe6c9;color:#6b5a26;margin-left:4px;vertical-align:1px}
       .sent{margin-top:6px;padding-top:6px;border-top:1px solid #eee5cc;color:#333}
       mark{background:rgba(255,200,0,.5);color:inherit;border-radius:3px;padding:0 1px}
-      .ft{margin-top:5px;font-size:11px;color:#a59c84}
+      .ft{margin-top:5px;font-size:11px;color:#a59c84;display:flex;justify-content:space-between;gap:8px}
       .saved{color:#2a8a4a;font-weight:600}
       .err{color:#b00}
       .loading{color:#999}
       @media (prefers-color-scheme: dark){
         .box{background:#25231e;color:#eee;border-color:#4a4434}
-        .src{color:#d9c48a}.sent{color:#ddd;border-color:#3d382b}.alts{color:#aaa}
+        .src,.lemma{color:#d9c48a}.sent{color:#ddd;border-color:#3d382b}.meta,.note{color:#aaa}
+        .tag{background:#3d382b;color:#d9c48a}
       }</style><div class="box" role="tooltip"></div>`;
     document.documentElement.appendChild(host);
     card = { host, root, box: root.querySelector('.box') };
@@ -208,7 +259,7 @@
     box.style.display = 'block';
     box.style.left = '0px'; box.style.top = '0px';
     const w = box.offsetWidth, h = box.offsetHeight;
-    let left = Math.min(Math.max(8, rect.left), window.innerWidth - w - 8);
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - w - 8);
     let top = rect.bottom + 8;
     if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 8);
     box.style.left = left + 'px';
@@ -218,6 +269,8 @@
   function esc(s) {
     return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   }
+
+  function dir(lang) { return C.isRtl(lang) ? 'rtl' : 'ltr'; }
 
   function renderCard(html, rect) {
     ensureCard().box.innerHTML = html;
@@ -229,9 +282,9 @@
     cardData = null;
   }
 
-  function footer() {
+  function footer(status) {
     const k = settings.swapKey === 'Alt' ? (navigator.platform.startsWith('Mac') ? '⌥' : 'Alt') : settings.swapKey;
-    return `<div class="ft">hold ${esc(k)}: swap sentence · S: save word</div>`;
+    return `<div class="ft"><span>hold ${esc(k)}: swap sentence · S: save</span><span class="status">${status || ''}</span></div>`;
   }
 
   /* ---------------- hover flow ---------------- */
@@ -272,55 +325,122 @@
 
   async function showFor(hit) {
     if (!sameHit(hit, current)) return;
+
+    // Which language is this paragraph in? (cached per paragraph)
+    const detected = await detectLang(hit.index);
+    if (!sameHit(hit, current)) return;
+    if (detected) {
+      blockLang.set(hit.index.block, detected);
+      if (detected === settings.nativeLang) { clearHover(); return; }
+      if (detected !== hit.index.lang) { current = null; schedule(); return; } // re-segment in the right language
+    }
+    const sl = hit.index.lang;
+
     setHL('iht-word', hit.wordRange);
     setHL('iht-sentence', hit.sentenceRange);
-    const rect = hit.wordRange.getBoundingClientRect();
     const raw = hit.word.word;
-    renderCard(`<div class="hd"><span class="src">${esc(raw)}</span><span class="loading">…</span></div>`, rect);
+    renderCard(`<div class="hd"><span class="src" dir="${dir(sl)}">${esc(raw)}</span><span class="loading">…</span></div>`,
+      hit.wordRange.getBoundingClientRect());
 
-    // Prefetch the rest of the paragraph so neighbouring words are instant (the cache idea).
-    hit.index.sentences.slice(0, 12).forEach((s) => translate(s.text).catch(() => {}));
+    // Prefetch the rest of the paragraph so neighbouring words are instant.
+    hit.index.sentences.slice(0, 12).forEach((s) => translate(s.text, sl).catch(() => {}));
+    const aiP = analysisFor(hit.index, hit.sentence, sl);
+    aiP.catch(() => {});
 
     const isSentenceStart = hit.word.start === hit.sentence.start;
-    const query = C.contentPart(raw);
+    const query = C.contentPart(raw, sl);
     let wordRes, sentRes;
     try {
       [wordRes, sentRes] = await Promise.all([
-        translate(isSentenceStart ? query.toLowerCase() : query),
-        translate(hit.sentence.text),
+        translate(isSentenceStart ? query.toLowerCase() : query, sl),
+        translate(hit.sentence.text, sl),
       ]);
     } catch (e) {
-      if (sameHit(hit, current)) renderCard(`<div class="err">Translation failed: ${esc(e.message)}</div>`, rect);
-      return;
+      // Fast layer failed; AI may still answer.
+      if (!sameHit(hit, current)) return;
+      wordRes = sentRes = null;
+      if (settings.aiMode === 'off') {
+        renderCard(`<div class="err">Translation failed: ${esc(e.message)}</div>`, hit.wordRange.getBoundingClientRect());
+        return;
+      }
     }
     if (!sameHit(hit, current)) return;
 
-    const unchanged = C.norm(sentRes.translation).trim() === C.norm(hit.sentence.text).trim()
-      && C.norm(wordRes.translation) === C.norm(query);
-    if (unchanged || (sentRes.detected && sentRes.detected === settings.targetLang)) { hideCard(); return; }
+    if (sentRes) {
+      const unchanged = C.norm(sentRes.translation).trim() === C.norm(hit.sentence.text).trim()
+        && C.norm(wordRes.translation) === C.norm(query);
+      if (unchanged) { hideCard(); return; }
+      renderHeuristic(hit, sl, wordRes, sentRes, settings.aiMode !== 'off' ? 'refining…' : '');
+    }
 
+    if (settings.aiMode === 'off') return;
+    let analysis = null, aiErr = null;
+    try { analysis = await aiP; } catch (e) { aiErr = e; }
+    if (!sameHit(hit, current)) return;
+    const link = analysis && analysis.links.find((l) => l.src.includes(hit.wi));
+    if (analysis && link) renderAI(hit, sl, analysis, link);
+    else if (sentRes) setStatus(aiErr ? `<span title="${esc(aiErr.message)}">AI unavailable</span>` : '');
+    else renderCard(`<div class="err">Translation failed${aiErr ? ': ' + esc(aiErr.message) : ''}</div>`, hit.wordRange.getBoundingClientRect());
+  }
+
+  function setStatus(html) {
+    const el = card && card.root.querySelector('.status');
+    if (el) el.innerHTML = html;
+  }
+
+  function markSentence(translation, start, end) {
+    if (start < 0) return esc(translation);
+    return esc(translation.slice(0, start)) + '<mark>' + esc(translation.slice(start, end)) + '</mark>' + esc(translation.slice(end));
+  }
+
+  function renderHeuristic(hit, sl, wordRes, sentRes, status) {
+    const tl = settings.nativeLang;
+    const raw = hit.word.word;
     const candidates = [wordRes.translation, ...wordRes.alternatives];
-    const aligned = C.alignWord(candidates, sentRes.translation, hit.relPos);
+    const aligned = C.alignWord(candidates, sentRes.translation, hit.relPos, tl);
     const gloss = aligned ? aligned.text : wordRes.translation;
 
-    let sentHtml = esc(sentRes.translation);
-    if (aligned) {
-      const t = sentRes.translation;
-      sentHtml = esc(t.slice(0, aligned.start)) + '<mark>' + esc(aligned.text) + '</mark>' + esc(t.slice(aligned.end));
-    }
-
-    const altBits = [];
+    const meta = [];
     if (wordRes.byPos && wordRes.byPos.length) {
-      for (const g of wordRes.byPos.slice(0, 2)) altBits.push(`<b>${esc(g.pos)}</b> ${esc(g.terms.slice(0, 4).join(', '))}`);
+      for (const g of wordRes.byPos.slice(0, 2)) meta.push(`<b>${esc(g.pos)}</b> ${esc(g.terms.slice(0, 4).join(', '))}`);
     } else if (aligned && C.norm(wordRes.translation) !== C.norm(aligned.text)) {
-      altBits.push(`<b>also</b> ${esc(wordRes.translation)}`);
+      meta.push(`<b>also</b> ${esc(wordRes.translation)}`);
     }
 
-    cardData = { word: raw, gloss, sentence: hit.sentence.text, translation: sentRes.translation };
+    cardData = { word: raw, gloss, lemma: '', sentence: hit.sentence.text, translation: sentRes.translation, sl, tl };
     renderCard(
-      `<div class="hd"><span class="src">${esc(raw)}</span><span class="arrow">→</span><span class="gloss">${esc(gloss)}</span></div>` +
-      (altBits.length ? `<div class="alts">${altBits.join(' · ')}</div>` : '') +
-      `<div class="sent">${sentHtml}</div>` + footer(),
+      `<div class="hd"><span class="src" dir="${dir(sl)}">${esc(raw)}</span><span class="arrow">→</span>` +
+      `<span class="gloss" dir="${dir(tl)}"><span class="approx" title="best guess">≈</span>${esc(gloss)}</span></div>` +
+      (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
+      `<div class="sent" dir="${dir(tl)}">${aligned ? markSentence(sentRes.translation, aligned.start, aligned.end) : esc(sentRes.translation)}</div>` +
+      footer(status),
+      hit.wordRange.getBoundingClientRect(),
+    );
+  }
+
+  function renderAI(hit, sl, analysis, link) {
+    const tl = settings.nativeLang;
+    const isGroup = link.src.length > 1;
+    const srcText = isGroup
+      ? hit.sentence.text.slice(hit.sentWords[link.src[0]].start, hit.sentWords[link.src[link.src.length - 1]].end)
+      : hit.word.word;
+    if (isGroup) {
+      const s = hit.sentence.start;
+      setHL('iht-word', rangeFor(hit.index, s + hit.sentWords[link.src[0]].start, s + hit.sentWords[link.src[link.src.length - 1]].end));
+    }
+    const gloss = link.text || '—';
+    const meta = [];
+    if (link.lemma && C.norm(link.lemma) !== C.norm(srcText)) meta.push(`<span class="lemma" dir="${dir(sl)}">${esc(link.lemma)}</span>`);
+    if (link.pos && !(isGroup && link.pos === 'idiom')) meta.push(esc(link.pos));
+
+    cardData = { word: srcText, gloss, lemma: link.lemma, sentence: hit.sentence.text, translation: analysis.translation, sl, tl };
+    renderCard(
+      `<div class="hd"><span class="src" dir="${dir(sl)}">${esc(srcText)}</span><span class="arrow">→</span>` +
+      `<span class="gloss" dir="${dir(tl)}">${esc(gloss)}</span>${isGroup && link.pos === 'idiom' ? '<span class="tag">idiom</span>' : ''}</div>` +
+      (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
+      (link.note ? `<div class="note" dir="${dir(tl)}">${esc(link.note)}</div>` : '') +
+      `<div class="sent" dir="${dir(tl)}">${markSentence(analysis.translation, link.start, link.end)}</div>` +
+      footer('<span title="AI analysis">✦ AI</span>'),
       hit.wordRange.getBoundingClientRect(),
     );
   }
@@ -328,8 +448,12 @@
   /* ---------------- inline sentence swap ---------------- */
 
   async function swapSentence(hit) {
-    let res;
-    try { res = await translate(hit.sentence.text); } catch (_) { return; }
+    const sl = hit.index.lang;
+    let translation;
+    try {
+      const a = settings.aiMode !== 'off' ? await analysisFor(hit.index, hit.sentence, sl).catch(() => null) : null;
+      translation = a ? a.translation : (await translate(hit.sentence.text, sl)).translation;
+    } catch (_) { return; }
     if (!sameHit(hit, current) || swapped) return;
     const { index, sentence } = hit;
     const saved = [];
@@ -339,7 +463,7 @@
       const val = s.node.nodeValue;
       const a = Math.max(sentence.start, s.start) - s.start;
       const b = Math.min(sentence.end, s.end) - s.start;
-      const next = first ? val.slice(0, a) + val.slice(b) : val.slice(0, a) + res.translation + val.slice(b);
+      const next = first ? val.slice(0, a) + val.slice(b) : val.slice(0, a) + translation + val.slice(b);
       if (!first) first = { node: s.node, start: a };
       saved.push({ node: s.node, original: val, replaced: next });
       s.node.nodeValue = next;
@@ -347,7 +471,7 @@
     if (!first) return;
     const range = document.createRange();
     range.setStart(first.node, first.start);
-    range.setEnd(first.node, first.start + res.translation.length);
+    range.setEnd(first.node, first.start + translation.length);
     swapped = { saved, range };
     hideCard();
     setHL('iht-word', null);
@@ -374,17 +498,22 @@
     const text = sel && sel.toString().trim();
     if (!text || text.length > 500 || !sel.rangeCount) return;
     const range = sel.getRangeAt(0);
-    if (skippable(range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)) return;
+    const anc = range.commonAncestorContainer;
+    if (skippable(anc.nodeType === 1 ? anc : anc.parentElement)) return;
     selectionMode = true;
     clearHover();
     const rect = range.getBoundingClientRect();
     renderCard(`<div class="loading">…</div>`, rect);
     try {
-      const r = await translate(text);
+      const block = blockOf(anc);
+      const sl = blockLang.get(block) || (await ask({ type: 'detect', text }).then((r) => r.lang).catch(() => null)) || guessLang(block);
+      if (sl === settings.nativeLang) { selectionMode = false; hideCard(); return; }
+      const r = await translate(text, sl);
       if (!selectionMode) return;
-      cardData = { word: text, gloss: r.translation, sentence: text, translation: r.translation };
-      renderCard(`<div class="hd"><span class="src">${esc(text)}</span></div><div class="sent">${esc(r.translation)}</div>` +
-        `<div class="ft">S: save · Esc: close</div>`, rect);
+      cardData = { word: text, gloss: r.translation, lemma: '', sentence: text, translation: r.translation, sl, tl: settings.nativeLang };
+      renderCard(`<div class="hd"><span class="src" dir="${dir(sl)}">${esc(text)}</span></div>` +
+        `<div class="sent" dir="${dir(settings.nativeLang)}">${esc(r.translation)}</div>` +
+        `<div class="ft"><span>S: save · Esc: close</span></div>`, rect);
     } catch (e) {
       renderCard(`<div class="err">Translation failed: ${esc(e.message)}</div>`, rect);
     }
@@ -450,9 +579,4 @@
 
   window.addEventListener('blur', reset);
   window.addEventListener('scroll', () => { if (card && card.box.style.display !== 'none' && !selectionMode) clearHover(); }, { passive: true, capture: true });
-
-  // Exposed for the end-to-end tests.
-  window.addEventListener('iht-test-state', () => {
-    document.documentElement.dataset.ihtSwapped = swapped ? '1' : '0';
-  });
 })();

@@ -1,61 +1,90 @@
-# Hover Translate — an Italian reading helper
+# Hover Translate
 
-A browser extension for reading Italian on real web pages. You can see what a word means without translating the whole page or leaving it.
+A browser extension for reading real web pages in a language you're learning. Hover a word to see what it means **in that sentence**, without translating the whole page or leaving it.
 
-| Hover a word | Hold <kbd>Alt</kbd> |
-|---|---|
-| ![hover card](docs/hover.png) | ![sentence swapped inline](docs/swap.png) |
+| Quick card | With AI analysis | Idioms |
+|---|---|---|
+| ![hover card](docs/hover.png) | ![AI card](docs/ai-card.png) | ![idiom card](docs/idiom.png) |
 
-- **Hover a word.** After a short pause, a card shows the word's meaning **in this sentence**. Underneath is the full sentence translation, with the matching English word highlighted. Dictionary alternatives appear by part of speech when the service provides them.
-- **Hold <kbd>Alt</kbd>** (<kbd>⌥</kbd> on Mac) to swap the whole sentence to English in place. Release the key to get the Italian back.
-- **Press <kbd>S</kbd>** while a card is showing to save the word with its sentence to your vocabulary. You can export the list as an Anki-ready CSV from the settings page.
+- **Hover a word.** After a short pause a card shows the word's meaning, plus the full sentence translation with the matching words highlighted.
+- **Hold <kbd>Alt</kbd>** (<kbd>⌥</kbd> on Mac) to swap the sentence into your language in place. Release to get the original back.
+- **Press <kbd>S</kbd>** to save the word, its dictionary form and its sentence. Your saved words can be exported per language as an Anki-ready CSV.
 - **Select text** to translate a phrase.
-- <kbd>Esc</kbd> closes the card. <kbd>Alt+Shift+T</kbd> turns the extension on or off. The toolbar popup can turn it off for the current site.
+- **Any language pair.** You say which language you speak and which ones you're learning. Each paragraph's language is detected, and text already in your language is left alone.
+- <kbd>Esc</kbd> closes the card, <kbd>Alt+Shift+T</kbd> turns the extension on or off, and the toolbar popup can turn it off for a site.
+
+## How translation works
+
+There are two layers.
+
+**1. Fast layer (always on).** This draws the card at once.
+
+| Option | |
+|---|---|
+| **On your computer** (default) | Chrome's built-in [Translator](https://developer.chrome.com/docs/ai/translator-api) and Language Detector APIs (Chrome 138+, desktop). Free, private and offline. Each language pack is a one-time download from the welcome or settings page. |
+| **Online** | Google Translate's free endpoint. Used automatically when a language pack isn't available, and always in Firefox. It also returns dictionary alternatives. |
+
+The fast layer matches the hovered word to the sentence translation with a heuristic. It handles word endings and target-language articles, plus character scripts like Chinese and Japanese. These guesses are marked **≈**.
+
+**2. AI analysis (optional).** One model call per paragraph returns, for every sentence, a translation and a word-by-word alignment with the lemma, part of speech, a short grammar note ("nel = in + il") and grouped idioms. The card then upgrades in place and shows **✦ AI**, and every other word in that paragraph is instant. Only paragraphs you actually hover are sent. The analysis is cached per sentence (2,000 sentences) and survives restarts.
+
+| AI mode | Who pays | Setup |
+|---|---|---|
+| **Hover Translate AI server** | the server operator | an access token (see [`server/`](#ai-server)) |
+| **My own API key** | the user | an Anthropic key, or any OpenAI-compatible API (OpenAI, OpenRouter, a local Ollama) |
+
+API keys and tokens are stored only in `chrome.storage.local`, never synced. Access to an AI host is requested only when you turn that mode on.
 
 ## Install (unpacked)
 
-**Chrome / Edge / Brave:** open `chrome://extensions`, turn on *Developer mode*, click *Load unpacked*, and pick the `src/` folder.
+- **Chrome / Edge / Brave:** open `chrome://extensions`, turn on *Developer mode*, click *Load unpacked*, and pick `src/`. The welcome page opens on first install.
+- **Firefox (128+):** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on…*, and pick `src/manifest.json`. Firefox has no on-device translator, so online translation is used. The yellow word highlight needs Firefox 140+.
 
-**Firefox (128+):** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on…*, and pick `src/manifest.json`.
+## AI server
 
-Italian → English is the default. You can change both languages, the trigger (automatic hover or Shift+hover), the delay and the swap key under *Settings*.
+`server/` is a small Cloudflare Worker that holds the model API key, checks per-user access tokens (only their SHA-256 hash is stored), and enforces a daily sentence quota. It uses the same prompt and schema as the extension (`src/lib/ai.js`).
 
-## How it works
+```bash
+cd server
+npx wrangler kv namespace create TOKENS        # paste the id into wrangler.toml
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler deploy
+node scripts/create-token.mjs "alice@example.com" 300   # prints a token and the command to register it
+```
 
-The extension translates a whole sentence once, caches it, and finds the meaning of a single word inside that cached translation.
+Users paste the Worker URL and their token into *Settings → AI → Hover Translate AI server*.
 
-1. **Find the word under the cursor.** `caretPositionFromPoint` gives the text node and offset. The extension walks up to the nearest block element and joins its text nodes into one string, keeping a map from each offset back to its text node. That's how a word split across `<b>`/`<a>` tags still works.
-2. **Segment.** `Intl.Segmenter` splits the paragraph into sentences. A Unicode word regex finds words and keeps Italian elisions together (`dell'acqua`).
-3. **Translate and cache.** When a card first appears in a paragraph, every sentence in that paragraph is sent for translation in the background. Neighbouring words then show instantly. Results are cached on the page, in the background worker, and in `chrome.storage.local` (an LRU of 3,000 entries), so they survive reloads.
-4. **Align.** The word is also looked up on its own, giving a main translation and dictionary alternatives. `alignWord` searches the sentence translation for those candidates. It allows inflection ("run" ↔ "running"), prefers multi-word matches ("glass of water"), and uses the word's position in the sentence to break ties. The match is highlighted in the card and shown as the in-context meaning.
-5. **Leave the page alone.** Highlighting uses the CSS Custom Highlight API, so no wrapper elements are added. The card lives in a Shadow DOM with `pointer-events: none`. The Alt-swap only rewrites the `nodeValue` of existing text nodes and puts the original text back exactly on release. It skips the restore if the page rewrote the node in the meantime.
+API: `POST /v1/analyze` with `Authorization: Bearer <token>`, body `{ sl, tl, sentences: string[] }` (up to 12 sentences of 600 characters each). It returns `{ sentences, usage: { used, limit } }`. Requests come only from `chrome-extension://` and `moz-extension://` origins, plus any you list in `ALLOWED_ORIGINS`.
 
-Translation comes from Google's free `translate.googleapis.com` endpoint (`client=gtx`), which needs no API key. The background worker supports more than one translation service: adding DeepL or an AI model means adding one function to `providers` in `src/background.js`.
+Not built yet: self-serve sign-up and payments. The natural next step is a Stripe Checkout webhook that calls the same token-creation logic.
 
 ## Development
 
 ```
 src/
-  manifest.json     MV3, Chrome + Firefox
-  lib/core.js       pure logic: segmentation, word lookup, alignment, parsing, CSV, LRU
-  background.js     translation services + persistent cache
-  content.js        hover / swap / select / save
-  popup.*  options.*  ui.css
-test/
-  core.test.js      unit tests (node:test)
-  e2e.test.js       loads the extension in Chromium and drives real mouse + keys
+  manifest.json       MV3, Chrome + Firefox
+  lib/core.js         segmentation, word lookup, heuristic alignment, settings, CSV, LRU (pure)
+  lib/ai.js           AI prompt, tool schema, response normalisation, Anthropic/OpenAI calls (pure)
+  lib/ondevice.js     wrapper around Chrome's Translator / LanguageDetector
+  background.js       providers, detection, AI batching, caches
+  offscreen.*         hidden page that runs the on-device APIs (they only exist in documents)
+  content.js          hover / swap / select / save
+  welcome.*  options.*  popup.*  ui.js  ui.css
+server/               Cloudflare Worker + token script
+test/                 unit tests (node:test) and e2e (Playwright + real Chromium)
 ```
 
 ```bash
-npm test                 # unit tests
-npm install              # playwright, for the e2e test
-npx playwright install chromium
-npm run test:e2e         # uses an offline mock dictionary, no network needed
-npm run package          # zip src/ for the stores
+npm test                  # core, AI and server unit tests
+npm install && npx playwright install chromium
+npm run test:e2e          # loads the extension in Chromium with offline mock providers
+npm run package           # zip src/ for the stores
 ```
 
-## Known limits and ideas
+The e2e suite uses the offline mock translation and mock AI settings, so it needs no network. It covers hover, inline tags, elisions, the Alt swap and exact restore, saving, language detection, AI lemma/notes, idiom grouping, the welcome page, and per-site disabling.
 
-- **Alignment is a heuristic.** It works well for content words. Function words and idioms can match the wrong word or nothing, and then the card falls back to the word's own translation. The next big step would be an AI model provider that returns the sentence translation together with a word-by-word alignment.
-- The Google endpoint is unofficial and rate-limited. If you read a lot, add a DeepL Free key provider.
-- Ideas: show the lemma/infinitive ("corre → correre"), mark words you've already saved in the page, spaced-repetition review in the popup.
+## Before publishing
+
+- **Privacy policy.** Page text is sent to Google when online translation is used, and to the chosen AI service when AI is on. The store listing has to say so.
+- **The Google endpoint is unofficial.** For a store release, consider making online translation opt-in, or replacing it with an official API on the server.
+- **The offscreen document** declares the `DOM_PARSER` reason. No reason fits on-device AI exactly, so say this in the review notes.

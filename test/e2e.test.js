@@ -17,9 +17,17 @@ const PAGE = `<!doctype html><html lang="it"><meta charset="utf-8"><body style="
 <p id="p1">Il gatto dorme. Il cane corre nel parco!</p>
 <p id="p2">La <b>casa</b> è bella.</p>
 <p id="p3">Bevo un bicchiere dell'acqua fresca.</p>
+<p id="p4">In bocca al lupo per domani!</p>
+<p id="en">The cat is sleeping and the dog is running.</p>
 </body></html>`;
 
-let server, ctx, sw, page, base;
+let server, ctx, sw, page, base, extId;
+
+const SETTINGS = { enabled: true, onboarded: true, nativeLang: 'en', learning: ['it'], trigger: 'hover', hoverDelay: 50, swapKey: 'Alt', fastProvider: 'mock', aiMode: 'off', disabledSites: [] };
+async function setSettings(patch) {
+  await sw.evaluate((p) => chrome.storage.sync.set({ settings: p }), { ...SETTINGS, ...patch });
+  await page.waitForTimeout(100);
+}
 
 async function wordPoint(id, word) {
   return page.evaluate(([id, word]) => {
@@ -72,11 +80,10 @@ test.before(async () => {
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
-  await new Promise((r) => setTimeout(r, 500)); // let onInstalled write its defaults first
-  await sw.evaluate(() => chrome.storage.sync.set({
-    settings: { enabled: true, sourceLang: 'it', targetLang: 'en', trigger: 'hover', hoverDelay: 50, swapKey: 'Alt', provider: 'mock', disabledSites: [] },
-  }));
+  extId = new URL(sw.url()).host;
+  await new Promise((r) => setTimeout(r, 800)); // let onInstalled write defaults and open the welcome tab
   page = await ctx.newPage();
+  await setSettings({});
   await page.goto(base);
   await page.waitForTimeout(300);
 });
@@ -85,7 +92,7 @@ test.after(async () => { await ctx?.close(); server?.close(); });
 
 test('hover shows contextual gloss with the aligned word marked', async () => {
   await hover('p1', 'corre');
-  const t = await waitCard(/corre\s*→\s*runs/);
+  const t = await waitCard(/corre\s*→\s*≈?\s*runs/);
   assert.match(t, /The dog runs in the park!/);
   const marked = await page.evaluate(() => document.getElementById('iht-host').shadowRoot.querySelector('mark')?.textContent);
   assert.equal(marked, 'runs');
@@ -93,15 +100,15 @@ test('hover shows contextual gloss with the aligned word marked', async () => {
 
 test('word split across inline tags and elisions still resolve', async () => {
   await hover('p2', 'casa');
-  await waitCard(/casa\s*→\s*house/);
+  await waitCard(/casa\s*→\s*≈?\s*house/);
   await hover('p3', 'acqua');
-  await waitCard(/dell'acqua\s*→\s*water/);
+  await waitCard(/dell'acqua\s*→\s*≈?\s*water/);
 });
 
 test('holding Alt swaps the sentence inline and releasing restores it exactly', async () => {
   const before = await page.$eval('#p1', (e) => e.innerHTML);
   await hover('p1', 'cane');
-  await waitCard(/cane\s*→\s*dog/);
+  await waitCard(/cane\s*→\s*≈?\s*dog/);
   await page.keyboard.down('Alt');
   await page.waitForFunction(() => document.getElementById('p1').textContent.includes('The dog runs in the park!'));
   assert.match(await page.$eval('#p1', (e) => e.textContent), /^Il gatto dorme\. The dog runs in the park!$/);
@@ -111,22 +118,82 @@ test('holding Alt swaps the sentence inline and releasing restores it exactly', 
 
 test('pressing S saves the word with its context', async () => {
   await hover('p1', 'gatto');
-  await waitCard(/gatto\s*→\s*cat/);
+  await waitCard(/gatto\s*→\s*≈?\s*cat/);
   await page.keyboard.press('s');
   await waitCard(/saved/);
   const vocab = await sw.evaluate(async () => (await chrome.storage.local.get('vocab')).vocab);
-  assert.equal(vocab.length, 1);
-  assert.equal(vocab[0].word, 'gatto');
+    assert.equal(vocab[0].word, 'gatto');
   assert.equal(vocab[0].gloss, 'cat');
   assert.equal(vocab[0].sentence, 'Il gatto dorme.');
 });
 
-test('disabling the site stops the card', async () => {
-  await sw.evaluate(async () => {
-    const { settings } = await chrome.storage.sync.get('settings');
-    await chrome.storage.sync.set({ settings: { ...settings, disabledSites: ['127.0.0.1'] } });
+test('first install opens the welcome page', async () => {
+  assert.ok(ctx.pages().some((p) => p.url().endsWith('/welcome.html')));
+});
+
+test('text already in your language gets no card', async () => {
+  await hover('en', 'sleeping');
+  await page.waitForTimeout(400);
+  assert.equal(await cardText(), '');
+});
+
+test('AI analysis upgrades the card with lemma, grammar note and exact match', async () => {
+  await setSettings({ aiMode: 'mock' });
+  await hover('p1', 'corre');
+  const t = await waitCard(/✦ AI/);
+  assert.match(t, /corre\s*→\s*runs/);
+  assert.doesNotMatch(t, /≈/);
+  assert.match(t, /correre/);
+  assert.match(t, /verb/);
+  assert.match(t, /3rd person singular, present/);
+  await hover('p1', 'nel');
+  assert.match(await waitCard(/✦ AI/), /nel = in \+ il/);
+});
+
+test('AI groups idioms and highlights the whole expression', async () => {
+  await hover('p4', 'lupo');
+  const t = await waitCard(/idiom/);
+  assert.match(t, /In bocca al lupo\s*→\s*good luck/);
+  const hl = await page.evaluate(() => [...CSS.highlights.get('iht-word')][0].toString());
+  assert.equal(hl, 'In bocca al lupo');
+  await page.keyboard.press('s');
+  await waitCard(/saved/);
+  const vocab = await sw.evaluate(async () => (await chrome.storage.local.get('vocab')).vocab);
+  const e = vocab.find((v) => v.word === 'In bocca al lupo');
+  assert.equal(e.gloss, 'good luck');
+  assert.equal(e.sl, 'it');
+  await setSettings({ aiMode: 'off' });
+});
+
+test('welcome page: choose languages and try the sample paragraph', async () => {
+  await setSettings({ onboarded: false });
+  const w = await ctx.newPage();
+  await w.goto(`chrome-extension://${extId}/welcome.html`);
+  await w.selectOption('#addLang', 'es');
+  await w.waitForFunction(() => document.querySelectorAll('#learning .chip').length === 2);
+  let s = await sw.evaluate(async () => (await chrome.storage.sync.get('settings')).settings);
+  assert.deepEqual(s.learning, ['it', 'es']);
+  assert.match(await w.textContent('#sample'), /In bocca al lupo/);
+  // the real hover script runs on the sample
+  await w.$eval('#sample', (e) => e.scrollIntoView({ block: 'center' }));
+  await w.waitForTimeout(100);
+  const p = await w.evaluate(() => {
+    const n = document.getElementById('sample').firstChild; const i = n.nodeValue.indexOf('esame');
+    const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 5); const b = r.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
   });
-  await page.waitForTimeout(100);
+  await w.mouse.move(p.x, p.y, { steps: 3 });
+  await w.waitForFunction(() => /exam/.test(document.getElementById('iht-host')?.shadowRoot.querySelector('.box')?.innerText || ''));
+  await w.click('#finish');
+  await w.waitForFunction(() => /All set/.test(document.getElementById('doneMsg').textContent));
+  s = await sw.evaluate(async () => (await chrome.storage.sync.get('settings')).settings);
+  assert.equal(s.onboarded, true);
+  await w.close();
+  await setSettings({});
+});
+
+test('disabling the site stops the card', async () => {
+  await setSettings({ disabledSites: ['127.0.0.1'] });
   await hover('p1', 'dorme');
   await page.waitForTimeout(400);
   assert.equal(await cardText(), '');

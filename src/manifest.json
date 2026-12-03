@@ -1,19 +1,33 @@
 {
   "manifest_version": 3,
-  "name": "Hover Translate — Italian reading helper",
+  "name": "Hover Translate — read any language",
   "short_name": "Hover Translate",
-  "version": "0.1.0",
-  "description": "Hover a word to see its meaning in context; hold Alt to swap the sentence to English. Built for reading Italian.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://translate.googleapis.com/*"],
+  "version": "0.2.0",
+  "description": "Hover a word in a language you are learning to see its meaning in context. Hold Alt to swap the sentence. On-device translation, optional AI word-by-word analysis.",
+  "permissions": [
+    "storage",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://translate.googleapis.com/*"
+  ],
   "background": {
     "service_worker": "background.js",
-    "scripts": ["lib/core.js", "background.js"]
+    "scripts": [
+      "lib/core.js",
+      "lib/ai.js",
+      "background.js"
+    ]
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["lib/core.js", "content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/core.js",
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }
@@ -21,17 +35,39 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "Hover Translate",
-    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png" }
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
   },
-  "options_ui": { "page": "options.html", "open_in_tab": true },
-  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
   "commands": {
     "toggle-enabled": {
-      "suggested_key": { "default": "Alt+Shift+T" },
+      "suggested_key": {
+        "default": "Alt+Shift+T"
+      },
       "description": "Turn hover translation on/off"
     }
   },
   "browser_specific_settings": {
-    "gecko": { "id": "hover-translate@jcbolo72012", "strict_min_version": "128.0" }
-  }
+    "gecko": {
+      "id": "hover-translate@jcbolo72012",
+      "strict_min_version": "128.0"
+    }
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ]
 }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Browser extension: hover Italian words for in-context translation",
   "scripts": {
-    "test": "node --test test/core.test.js",
+    "test": "node --test test/core.test.js test/ai.test.js && cd server && node --test test/*.test.js",
     "test:e2e": "node --test --test-concurrency=1 test/e2e.test.js",
     "package": "cd src && zip -qr ../hover-translate.zip ."
   },

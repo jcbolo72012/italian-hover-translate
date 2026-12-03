@@ -1,0 +1,16 @@
+name = "hover-translate-ai"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+# Access tokens (hashed) and daily usage counters.
+# Create with: npx wrangler kv namespace create TOKENS   then paste the id here.
+[[kv_namespaces]]
+binding = "TOKENS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+MODEL = "claude-haiku-5-5"
+DAILY_LIMIT = "300"          # sentences per user per day, unless the token sets its own
+ALLOWED_ORIGINS = ""         # extension origins are always allowed; add web origins here if needed
+
+# Secret (not in this file):  npx wrangler secret put ANTHROPIC_API_KEY
