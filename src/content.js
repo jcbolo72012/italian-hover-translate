@@ -313,9 +313,9 @@
       .sent{margin-top:6px;padding-top:6px;border-top:1px solid #eee5cc;color:#333}
       .sent.big{margin:0;padding:2px 0;border:0;font-size:16px;color:#1d1d1f}
       mark{background:rgba(255,200,0,.5);color:inherit;border-radius:3px;padding:0 1px}
-      /* The action row sits at the top, next to the hovered word; only the buttons take the pointer,
-         so the rest of the card never blocks hovering the text beneath it. */
-      .ft{order:-1;margin:0 0 6px;font-size:11px;color:#a59c84;display:flex;justify-content:space-between;align-items:center;gap:8px}
+      /* Only the buttons take the pointer, so the rest of the card never blocks hovering the text
+         beneath it; the row sits at the bottom, away from the line right under the hovered word. */
+      .ft{margin:7px 0 0;font-size:11px;color:#a59c84;display:flex;justify-content:space-between;align-items:center;gap:8px}
       .acts{display:flex;gap:5px}
       .acts button{pointer-events:auto;font:600 11.5px system-ui,-apple-system,Segoe UI,sans-serif;color:#5d5026;background:#f6eed6;border:1px solid #e6dcc0;
         border-radius:6px;padding:2px 8px;cursor:pointer}
