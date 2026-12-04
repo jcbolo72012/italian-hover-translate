@@ -102,3 +102,30 @@ The e2e suite uses the offline mock translation and mock AI settings, so it need
 - **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: static manifest checks, unit and server tests, the browser tests in Chromium, then it packages `hover-translate.zip` as a downloadable artifact.
 - **Chrome Web Store**: everything to paste into the dashboard (description, permission justifications, data disclosures, reviewer notes) is in [`docs/store/LISTING.md`](docs/store/LISTING.md). The privacy policy is [`docs/store/PRIVACY.md`](docs/store/PRIVACY.md). Screenshots and the promo tile are in `docs/store/`, regenerated with `npm run store:screenshots`.
 - **Free users don't need the server.** On-device translation, online translation and your own API key all work without an account. The server, and any future payment step, is only for people who want AI without their own key.
+
+## Releasing an update
+
+After the first version is in the store, releases are automatic: push a version tag and `.github/workflows/release.yml` runs every test, builds the zip, submits it to the Chrome Web Store through its API, and attaches the zip to a GitHub release.
+
+```bash
+# bump "version" in src/manifest.json and package.json (e.g. 0.3.2), commit, push, then:
+git tag v0.3.2 && git push origin v0.3.2
+```
+
+By default the submission is **staged**: after Google approves it, it waits in the Developer Dashboard until you press **Publish**. To go live on approval instead, add the repository variable `CWS_PUBLISH_TYPE` = `DEFAULT_PUBLISH`. Don't tag while a previous version is still in review.
+
+**One-time setup** (a service account, so the workflow never uses your Google login):
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project, search for **Chrome Web Store API**, and enable it.
+2. **IAM & Admin → Service accounts → Create service account** (no roles needed). Open it → **Keys → Add key → JSON**, which downloads a key file.
+3. In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole) → **Account**, add the service account's email. Copy your **Publisher ID** from the same page, and the extension's 32-letter **item ID** from its page.
+4. In GitHub → **Settings → Secrets and variables → Actions**, add three repository secrets:
+   - `CWS_SERVICE_ACCOUNT_JSON`: the whole contents of the key file
+   - `CWS_PUBLISHER_ID`
+   - `CWS_EXTENSION_ID`
+5. Delete the downloaded key file from your computer.
+
+Optional: under **Settings → Environments → chrome-web-store**, add yourself as a required reviewer to approve each submission by hand.
+
+If you change the item's visibility in the dashboard (Unlisted → Public, say), publish once by hand there with the new visibility before the next automated release.
+

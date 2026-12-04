@@ -1,0 +1,74 @@
+name: Release
+
+# Push a tag like v0.3.2 (matching the version in src/manifest.json) to test, build,
+# submit the new version to the Chrome Web Store, and attach the zip to a GitHub release.
+#   git tag v0.3.2 && git push origin v0.3.2
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # to create the GitHub release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Optional: add required reviewers to this environment (Settings → Environments)
+    # to approve each store submission by hand.
+    environment: chrome-web-store
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Tag matches the extension version
+        run: |
+          v=$(node -p "require('./src/manifest.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $v. Bump src/manifest.json and package.json first."
+            exit 1
+          fi
+
+      - name: Check manifest and pages
+        run: npm run check
+
+      - name: Unit + server tests
+        run: npm test
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npm run test:e2e
+
+      - name: Package
+        run: npm run package
+
+      - name: Submit to the Chrome Web Store
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          # STAGED_PUBLISH: after approval, waits for you to press Publish in the dashboard.
+          # Set the repository variable CWS_PUBLISH_TYPE=DEFAULT_PUBLISH to go live on approval.
+          CWS_PUBLISH_TYPE: ${{ vars.CWS_PUBLISH_TYPE || 'STAGED_PUBLISH' }}
+          CWS_ZIP: hover-translate.zip
+        run: node scripts/publish-cws.mjs
+
+      - name: GitHub release with the zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp hover-translate.zip "hover-translate-$GITHUB_REF_NAME.zip"
+          gh release create "$GITHUB_REF_NAME" "hover-translate-$GITHUB_REF_NAME.zip" \
+            --title "Hover Translate $GITHUB_REF_NAME" --generate-notes
